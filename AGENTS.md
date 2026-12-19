@@ -37,3 +37,10 @@
    - Agent가 코드를 Github에 직접 Push할 때 `fatal: could not read Username for 'https://github.com': No such device or address`와 같은 인증 에러가 빈번하게 발생할 수 있습니다.
    - 사용자가 Github Push를 요청하면, 반드시 환경변수에 등록된 `GITHUB_TOKEN`을 이용하여 인증을 포함한 URL로 Push를 수행해야 합니다.
    - 명령어 예시: `sh -c 'git push "https://oauth2:${GITHUB_TOKEN}@github.com/resourceful-hooni/RAIM-Manager.git" master:main --force'`
+
+6. **개인정보·비밀값을 코드에 넣지 않기** (저장소와 배포 사이트가 모두 공개되어 있습니다):
+   - 직원·관리자의 이름·이메일·연락처와 보안 비밀번호(PIN)를 코드·양식·문서·규칙 파일에 평문으로 넣지 마십시오. 설정 화면의 '개발: 김지훈' 표시와 도메인은 일부러 남겨 둔 것입니다.
+   - 최고 관리자 확인은 `src/lib/pinSecurity.ts`의 `ADMIN_EMAIL_SHA256`(공백 제거·소문자 이메일의 SHA-256)만 씁니다. 화면을 나누는 용도이며 서버 권한 검사가 아닙니다.
+   - PIN은 `settings/app`에 PBKDF2-SHA256 해시(`pinHash`·`pinSalt`·`pinIterations`)로만 저장합니다. 기본 PIN을 코드에 다시 넣지 마십시오. PIN이 없으면 최고 관리자가 처음 로그인할 때 정합니다.
+   - 예전 평문 `pin` 칸은 지우지 말고, 새 PIN을 정할 때 숫자로 입력할 수 없는 값으로 덮어씁니다(`createLegacyPinBlocker`). 지우면 아직 새로고침하지 않은 2.3.0 이하 화면이 예전 기본 번호로 열립니다.
+   - 보고서 양식(`src/lib/excelTemplateBase64.ts`)의 `B2` '작성자:' 칸은 비워 두고, 내보낼 때 설정 화면에서 입력한 이름(이 기기 localStorage)으로 채웁니다. 파일 작성자 정보는 `서울로봇인공지능과학관`으로 고정합니다. 양식을 바꿀 때 엑셀이 남기는 작성자·저장 경로(`x15ac:absPath`)가 다시 들어가지 않았는지 확인하십시오.

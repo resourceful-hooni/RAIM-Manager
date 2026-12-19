@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
 import { useStore } from '@/store/useStore';
-import { Download, Cloud, Info, Calendar, FileSpreadsheet, Upload, AlertTriangle, FileUp, CalendarRange, CloudOff, KeyRound, Check, ChevronDown, ChevronUp, History } from 'lucide-react';
+import { Download, Cloud, Info, Calendar, FileSpreadsheet, Upload, AlertTriangle, FileUp, CalendarRange, CloudOff, KeyRound, Check, ChevronDown, ChevronUp, History, PenLine } from 'lucide-react';
 import { format } from 'date-fns';
-import { exportToXLSX } from '@/lib/exportUtils';
+import { exportToXLSX, getReportAuthorName, saveReportAuthorName, REPORT_AUTHOR_MAX_LENGTH } from '@/lib/exportUtils';
 import { parseVisitorFile } from '@/lib/importUtils';
 import { cn, validatePin } from '@/lib/utils';
 import { useAuth } from '@/components/AuthProvider';
@@ -10,6 +10,16 @@ import { saveAs } from 'file-saver';
 import { toast } from 'sonner';
 
 const UPDATE_HISTORY = [
+  {
+    version: '2.3.1',
+    notes: [
+      '보안 비밀번호를 번호 그대로 저장하지 않고 되돌릴 수 없는 값(해시)으로만 저장 — 이 버전으로 바꾼 뒤 최고 관리자가 처음 로그인할 때 새 비밀번호를 정합니다',
+      '비밀번호가 아직 없으면 최고 관리자에게는 비밀번호 정하기 화면, 다른 계정에는 기다림 안내 표시',
+      '최고 관리자가 비밀번호를 바꾸면 다른 기기도 새 비밀번호로 다시 들어오도록 변경',
+      '코드에 들어 있던 기본 비밀번호와 관리자 이메일 삭제',
+      '보고서 양식에 고정돼 있던 작성자 이름을 빼고, 설정에서 입력한 작성자 이름으로 채우도록 변경 — 파일 작성자 정보는 과학관 이름으로 고정',
+    ]
+  },
   {
     version: '2.3.0',
     notes: [
@@ -202,19 +212,22 @@ const describeRange = (records: unknown[]): string => {
 };
 
 export default function SettingsPage() {
-  const { user } = useAuth();
+  const { isAdmin } = useAuth();
   const getAllRecords = useStore(state => state.getAllRecords);
   const importRecords = useStore(state => state.importRecords);
   const pendingSyncCount = useStore(state => state.pendingSyncCount);
   const activeProgram = useStore(state => state.activeProgram);
   const setAllRecords = useStore(state => state.setAllRecords);
-  const appPin = useStore(state => state.appPin);
+  const pinRecord = useStore(state => state.pinRecord);
   const updateAppPin = useStore(state => state.updateAppPin);
   const [exportDate, setExportDate] = useState(format(new Date(), 'yyyy-MM-dd'));
   const [exportMonth, setExportMonth] = useState(format(new Date(), 'yyyy-MM'));
   const [isImporting, setIsImporting] = useState(false);
   const [newPin, setNewPin] = useState('');
   const [isPinEditing, setIsPinEditing] = useState(false);
+  const [isPinSaving, setIsPinSaving] = useState(false);
+  // 보고서 '작성자:' 칸에 넣을 이름. 이 기기에만 저장한다
+  const [reportAuthor, setReportAuthor] = useState(() => getReportAuthorName());
   const [expandedVersions, setExpandedVersions] = useState<Record<string, boolean>>({});
   const [showAllHistory, setShowAllHistory] = useState(false);
 
@@ -226,7 +239,8 @@ export default function SettingsPage() {
   };
 
   const handleUpdatePin = async () => {
-    if (user?.email !== 'wlgns1232356@gmail.com') {
+    if (isPinSaving) return;
+    if (!isAdmin) {
       toast.error('비밀번호를 변경할 수 있는 권한이 없습니다. 최고 관리자 계정으로 접속해 주세요.');
       return;
     }
@@ -237,10 +251,23 @@ export default function SettingsPage() {
       return;
     }
 
-    await updateAppPin(newPin);
-    setIsPinEditing(false);
-    setNewPin('');
-    toast.success('보안 비밀번호가 성공적으로 변경되었습니다.');
+    setIsPinSaving(true);
+    try {
+      await updateAppPin(newPin);
+      setIsPinEditing(false);
+      setNewPin('');
+      toast.success('보안 비밀번호가 변경되었습니다. 다른 기기에서는 새 비밀번호로 다시 들어와야 합니다.');
+    } catch {
+      toast.error('비밀번호를 저장하지 못했습니다. 네트워크 연결을 확인한 뒤 다시 시도해 주세요.');
+    } finally {
+      setIsPinSaving(false);
+    }
+  };
+
+  const handleReportAuthorSave = () => {
+    const saved = saveReportAuthorName(reportAuthor);
+    setReportAuthor(saved);
+    toast.success(saved ? `보고서 작성자를 '${saved}'(으)로 저장했습니다.` : '보고서 작성자 칸을 비워 두도록 저장했습니다.');
   };
 
   const handleBackupJSON = () => {
@@ -411,6 +438,38 @@ export default function SettingsPage() {
                 <span>내려받기</span>
               </button>
             </div>
+
+            <div className={DIVIDER} />
+
+            <div className={ROW}>
+              <div className={ROW_LABEL}>
+                <label htmlFor="settings-report-author" className={ROW_TITLE}>
+                  <PenLine className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  보고서 작성자
+                </label>
+                <span className={ROW_SUB}>보고서의 '작성자:' 칸에 들어갑니다. 이 기기에만 저장됩니다.</span>
+              </div>
+              <input
+                id="settings-report-author"
+                type="text"
+                value={reportAuthor}
+                maxLength={REPORT_AUTHOR_MAX_LENGTH}
+                onChange={(e) => setReportAuthor(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') handleReportAuthorSave();
+                }}
+                placeholder="비워 두면 빈칸"
+                autoComplete="off"
+                className={FIELD}
+              />
+              <button
+                onClick={handleReportAuthorSave}
+                className={cn(BTN, BTN_SOFT)}
+              >
+                <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>저장</span>
+              </button>
+            </div>
           </div>
         </section>
 
@@ -494,24 +553,35 @@ export default function SettingsPage() {
             <KeyRound className="h-4 w-4 shrink-0 text-brand-dark" aria-hidden="true" />
             보안 비밀번호
           </h3>
-          <p className={SECTION_HELP}>관리자 화면 접속에 필요한 6자리 또는 8자리 숫자입니다.</p>
+          <p className={SECTION_HELP}>
+            관리자 화면 접속에 필요한 6자리 또는 8자리 숫자입니다. 번호 자체는 저장하지 않고 되돌릴 수 없는 값(해시)만 저장하므로,
+            관리자도 현재 번호를 볼 수 없습니다. 잊었다면 새로 정해 주세요.
+          </p>
 
-          {user?.email !== 'wlgns1232356@gmail.com' ? (
+          {!isAdmin ? (
             <p className="mt-3 flex items-start gap-1.5 rounded-2xl border border-rose-100/60 bg-rose-50/70 px-3 py-2.5 text-2xs font-bold leading-relaxed text-rose-700">
               <AlertTriangle className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span>최고 관리자 계정(wlgns1232356@gmail.com)만 비밀번호를 변경할 수 있습니다.</span>
+              <span>최고 관리자 계정만 비밀번호를 변경할 수 있습니다.</span>
             </p>
           ) : !isPinEditing ? (
             <div className={ROW}>
               <div className={ROW_LABEL}>
                 <span className={ROW_TITLE}>현재 비밀번호</span>
-                <span className="mt-0.5 block text-base font-black tracking-widest text-brand-dark" aria-hidden="true">******</span>
+                {pinRecord ? (
+                  <>
+                    <span className="mt-0.5 block text-base font-black tracking-widest text-brand-dark" aria-hidden="true">******</span>
+                    <span className="sr-only">설정됨</span>
+                  </>
+                ) : (
+                  <span className="mt-0.5 block text-xs font-bold text-amber-700">아직 정하지 않음</span>
+                )}
+                <span className={ROW_SUB}>바꾸면 다른 기기에서는 새 비밀번호로 다시 들어와야 합니다.</span>
               </div>
               <button
                 onClick={() => setIsPinEditing(true)}
                 className={cn(BTN, BTN_SOFT)}
               >
-                비밀번호 변경
+                {pinRecord ? '비밀번호 변경' : '비밀번호 정하기'}
               </button>
             </div>
           ) : (
@@ -540,11 +610,11 @@ export default function SettingsPage() {
                 </button>
                 <button
                   onClick={handleUpdatePin}
-                  disabled={newPin.length !== 6 && newPin.length !== 8}
+                  disabled={isPinSaving || (newPin.length !== 6 && newPin.length !== 8)}
                   className={cn(BTN, BTN_DARK, 'px-3 disabled:cursor-not-allowed disabled:bg-brand-dark disabled:opacity-50')}
                 >
                   <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>저장</span>
+                  <span>{isPinSaving ? '저장 중…' : '저장'}</span>
                 </button>
               </div>
             </div>

@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Outlet, NavLink } from 'react-router';
-import { Home, BarChart2, Clock, ClipboardList, Settings, WifiOff, LogIn, LogOut, Bot, ChevronRight, Car, Coffee, RefreshCw, KeyRound, BookOpen, X } from 'lucide-react';
+import { Home, BarChart2, Clock, ClipboardList, Settings, WifiOff, LogIn, LogOut, Bot, ChevronRight, Car, Coffee, RefreshCw, KeyRound, BookOpen, X, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn, validatePin } from '@/lib/utils';
+import { verifyPin } from '@/lib/pinSecurity';
 import { useAuth } from './AuthProvider';
 import { useStore, useFirestoreSync, ProgramType } from '@/store/useStore';
 import UserManual from './UserManual';
@@ -23,7 +24,7 @@ import RobotCursor from './RobotCursor';
 
 export default function Layout() {
   const [isOnline, setIsOnline] = useState(navigator.onLine);
-  const { user, signIn, signOut, loading, isAuthorized } = useAuth();
+  const { user, signIn, signOut, loading, isAuthorized, isAdmin } = useAuth();
   const [logoError, setLogoError] = useState(false);
   
   // Easter Egg State
@@ -53,16 +54,20 @@ export default function Layout() {
   
   const activeProgram = useStore(state => state.activeProgram);
   const setActiveProgram = useStore(state => state.setActiveProgram);
-  const appPin = useStore(state => state.appPin);
+  const pinRecord = useStore(state => state.pinRecord);
+  const pinStatus = useStore(state => state.pinStatus);
+  const pinVerifiedSalt = useStore(state => state.pinVerifiedSalt);
+  const markPinVerified = useStore(state => state.markPinVerified);
   const updateAppPin = useStore(state => state.updateAppPin);
   const [hasSelectedProgram, setHasSelectedProgram] = useState(() => {
     return localStorage.getItem('hasSelectedProgram') === 'true';
   });
 
   const [pinInput, setPinInput] = useState('');
-  const [isPinVerified, setIsPinVerified] = useState(() => {
-    return sessionStorage.getItem('isPinVerified') === 'true';
-  });
+  // 이 창에서 확인한 PIN이 지금 저장된 PIN과 같을 때만 통과한다 (관리자가 PIN을 바꾸면 모든 기기에서 다시 묻는다)
+  const isPinVerified = pinRecord !== null && pinVerifiedSalt === pinRecord.salt;
+  // PIN 확인·저장은 해시 계산 때문에 잠깐 걸린다
+  const [isPinBusy, setIsPinBusy] = useState(false);
   const [pinError, setPinError] = useState(false);
   const [isPinResetMode, setIsPinResetMode] = useState(false);
   const [isManualOpen, setIsManualOpen] = useState(false);
@@ -129,20 +134,32 @@ export default function Layout() {
     signOut();
     setHasSelectedProgram(false);
     localStorage.removeItem('hasSelectedProgram');
-    setIsPinVerified(false);
-    sessionStorage.removeItem('isPinVerified');
+    markPinVerified(null);
   };
 
-  const handlePinSubmit = (e: React.FormEvent) => {
+  const handlePinSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!pinRecord || isPinBusy) return;
     if (remainingLockTime > 0) {
       toast.error(`보안 잠금 상태입니다. ${remainingLockTime}초 후 다시 시도해 주세요.`);
       return;
     }
 
-    if (pinInput === appPin) {
-      setIsPinVerified(true);
-      sessionStorage.setItem('isPinVerified', 'true');
+    setIsPinBusy(true);
+    let matched = false;
+    try {
+      matched = await verifyPin(pinInput, pinRecord);
+    } catch {
+      // 계산 자체를 못 한 경우(아주 오래된 브라우저 등)는 틀린 횟수로 세지 않는다
+      toast.error('이 브라우저에서 비밀번호를 확인하지 못했습니다. 최신 크롬이나 엣지에서 다시 시도해 주세요.');
+      return;
+    } finally {
+      setIsPinBusy(false);
+    }
+
+    if (matched) {
+      markPinVerified(pinRecord.salt);
+      setPinInput('');
       setPinError(false);
       setFailedAttempts(0);
       localStorage.setItem('pin_failed_attempts', '0');
@@ -167,10 +184,12 @@ export default function Layout() {
     }
   };
 
+  /** 최고 관리자가 PIN을 처음 정하거나 초기화할 때 */
   const handlePinResetSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (user?.email !== 'wlgns1232356@gmail.com') {
-      toast.error('비밀번호를 초기화할 권한이 없습니다. 최고 관리자 계정으로 접속해 주세요.');
+    if (isPinBusy) return;
+    if (!isAdmin) {
+      toast.error('비밀번호를 정할 권한이 없습니다. 최고 관리자 계정으로 접속해 주세요.');
       return;
     }
 
@@ -180,11 +199,26 @@ export default function Layout() {
       return;
     }
 
-    await updateAppPin(pinInput);
-    setIsPinResetMode(false);
-    setPinInput('');
-    setPinError(false);
-    toast.success('보안 비밀번호가 성공적으로 변경되었습니다.');
+    const isFirstPin = !pinRecord;
+    setIsPinBusy(true);
+    try {
+      await updateAppPin(pinInput);
+      setIsPinResetMode(false);
+      setPinInput('');
+      setPinError(false);
+      setFailedAttempts(0);
+      localStorage.setItem('pin_failed_attempts', '0');
+      localStorage.removeItem('pin_locked_until');
+      toast.success(
+        isFirstPin
+          ? '보안 비밀번호를 정했습니다. 직원들에게 새 비밀번호를 알려 주세요.'
+          : '보안 비밀번호가 성공적으로 변경되었습니다.',
+      );
+    } catch {
+      toast.error('비밀번호를 저장하지 못했습니다. 네트워크 연결을 확인한 뒤 다시 시도해 주세요.');
+    } finally {
+      setIsPinBusy(false);
+    }
   };
 
   useEffect(() => {
@@ -259,9 +293,43 @@ export default function Layout() {
   }
 
   if (!isPinVerified) {
-    const isButtonDisabled = isPinResetMode 
-      ? (pinInput.length !== 6 && pinInput.length !== 8)
-      : (pinInput.length !== 6 && pinInput.length !== 8);
+    // setup: PIN이 아직 없고 최고 관리자가 들어온 경우 · waiting: PIN이 없고 다른 계정으로 들어온 경우
+    const pinGateMode: 'loading' | 'error' | 'setup' | 'waiting' | 'verify' =
+      pinStatus === 'error'
+        ? 'error'
+        : pinStatus === 'loading'
+          ? 'loading'
+          : !pinRecord
+            ? (isAdmin ? 'setup' : 'waiting')
+            : 'verify';
+    const isSettingPin = pinGateMode === 'setup' || (pinGateMode === 'verify' && isPinResetMode);
+    const showPinForm = pinGateMode === 'setup' || pinGateMode === 'verify';
+    const isLocked = remainingLockTime > 0 && !isSettingPin;
+    const isButtonDisabled = isPinBusy || isLocked || (pinInput.length !== 6 && pinInput.length !== 8);
+    const gateTitle =
+      pinGateMode === 'setup'
+        ? '보안 비밀번호 정하기'
+        : pinGateMode === 'waiting'
+          ? '보안 비밀번호 준비 중'
+          : isSettingPin
+            ? '비밀번호 초기화'
+            : '보안 비밀번호';
+    const gateMessage = {
+      loading: isOnline
+        ? '보안 설정을 불러오는 중입니다…'
+        : '인터넷에 연결되어 있지 않아 보안 설정을 불러오지 못했습니다. 연결을 확인해 주세요.',
+      error: '보안 설정을 불러오지 못했습니다. 새로고침하거나 다른 계정으로 로그인해 주세요.',
+      setup: '직원들이 함께 쓸 숫자 6자리 또는 8자리를 정해 주세요. 예전에 쓰던 번호와 다른 번호로 정해 주세요.',
+      waiting: '아직 보안 비밀번호가 정해지지 않았습니다. 최고 관리자가 로그인해 비밀번호를 정하면 이 화면이 바로 바뀝니다.',
+      verify: isPinResetMode ? '새로운 6자리 또는 8자리 숫자를 입력해주세요' : '숫자 6자리 또는 8자리를 입력해주세요',
+    }[pinGateMode];
+    const submitLabel = isPinBusy
+      ? (isSettingPin ? '저장 중…' : '확인 중…')
+      : pinGateMode === 'setup'
+        ? '비밀번호 정하기'
+        : isSettingPin
+          ? '비밀번호 재설정'
+          : '확인';
 
     return (
       <div className="flex flex-col items-center justify-center h-[100dvh] bg-transparent p-4">
@@ -274,65 +342,74 @@ export default function Layout() {
           className="bg-white/50 backdrop-blur-[24px] p-10 rounded-[2rem] shadow-[0_8px_32px_rgba(0,0,0,0.1)] border border-white/80 max-w-sm w-full text-center relative overflow-hidden"
         >
           <div className="w-20 h-20 mx-auto mb-6 bg-white/60 backdrop-blur-md text-brand-dark rounded-2xl flex items-center justify-center border border-white/80 shadow-md overflow-hidden">
-            <KeyRound className="w-10 h-10" />
+            {pinGateMode === 'loading' ? (
+              <Loader2 className="w-10 h-10 animate-spin" aria-hidden="true" />
+            ) : (
+              <KeyRound className="w-10 h-10" />
+            )}
           </div>
           <h1 id="pin-gate-title" className="text-2xl font-extrabold text-brand-black mb-2 tracking-tight">
-            {isPinResetMode ? '비밀번호 초기화' : '보안 비밀번호'}
+            {gateTitle}
           </h1>
-          <p className="text-sm text-brand-muted mb-8 font-medium">
-            {isPinResetMode ? '새로운 6자리 또는 8자리 숫자를 입력해주세요' : '숫자 6자리 또는 8자리를 입력해주세요'}
+          <p
+            className={cn('text-sm text-brand-muted font-medium', showPinForm ? 'mb-8' : 'mb-4')}
+            role={pinGateMode === 'error' ? 'alert' : undefined}
+          >
+            {gateMessage}
           </p>
-          <form onSubmit={isPinResetMode ? handlePinResetSubmit : handlePinSubmit} className="space-y-4">
-            {remainingLockTime > 0 && !isPinResetMode ? (
-              <div className="text-center py-6 px-4 bg-rose-50/70 backdrop-blur-sm border border-rose-100 text-rose-700 rounded-2xl font-semibold text-xs shadow-inner animate-pulse" role="alert">
-                <p className="mb-2 text-rose-700 font-extrabold">
-                  비밀번호 <span className="tnum">{failedAttempts}</span>회 연속 실패로 잠금되었습니다.
-                </p>
-                <span className="text-3xl font-black text-rose-700 tnum">{remainingLockTime}초</span> 후 재시도 가능
-              </div>
-            ) : (
-              <>
-                <label htmlFor="app-pin-input" className="sr-only">
-                  {isPinResetMode ? '새 보안 비밀번호 (숫자 6자리 또는 8자리)' : '보안 비밀번호 (숫자 6자리 또는 8자리)'}
-                </label>
-                <input
-                  id="app-pin-input"
-                  type="password"
-                  inputMode="numeric"
-                  pattern="[0-9]*"
-                  autoComplete="one-time-code"
-                  maxLength={8}
-                  value={pinInput}
-                  onChange={(e) => {
-                    setPinInput(e.target.value.replace(/[^0-9]/g, ''));
-                    setPinError(false);
-                  }}
-                  placeholder={isPinResetMode ? "새 비밀번호" : "비밀번호"}
-                  aria-invalid={pinError}
-                  aria-describedby={pinError && !isPinResetMode ? 'app-pin-error' : undefined}
-                  className={cn(
-                    "w-full text-center text-2xl tracking-widest tnum bg-white/50 backdrop-blur-sm border border-white/60 rounded-xl px-4 py-4 font-bold text-brand-dark shadow-inner transition-all",
-                    pinError
-                      ? "border-rose-400 bg-rose-50/50 text-rose-600"
-                      : " "
-                  )}
-                  autoFocus
-                />
-              </>
-            )}
-            {pinError && !isPinResetMode && remainingLockTime === 0 && (
-              <p id="app-pin-error" role="alert" className="text-rose-600 text-xs font-bold animate-bounce">비밀번호가 일치하지 않습니다.</p>
-            )}
-            <button
-              type="submit"
-              disabled={isButtonDisabled || (remainingLockTime > 0 && !isPinResetMode)}
-              className="w-full flex items-center justify-center space-x-2 bg-brand-dark disabled:opacity-50 disabled:cursor-not-allowed hover:bg-brand-blue text-white py-3.5 rounded-xl text-sm font-semibold transition-all shadow-md active:scale-95"
-            >
-              <span>{isPinResetMode ? '비밀번호 재설정' : '확인'}</span>
-            </button>
-          </form>
+          {showPinForm && (
+            <form onSubmit={isSettingPin ? handlePinResetSubmit : handlePinSubmit} className="space-y-4">
+              {isLocked ? (
+                <div className="text-center py-6 px-4 bg-rose-50/70 backdrop-blur-sm border border-rose-100 text-rose-700 rounded-2xl font-semibold text-xs shadow-inner animate-pulse" role="alert">
+                  <p className="mb-2 text-rose-700 font-extrabold">
+                    비밀번호 <span className="tnum">{failedAttempts}</span>회 연속 실패로 잠금되었습니다.
+                  </p>
+                  <span className="text-3xl font-black text-rose-700 tnum">{remainingLockTime}초</span> 후 재시도 가능
+                </div>
+              ) : (
+                <>
+                  <label htmlFor="app-pin-input" className="sr-only">
+                    {isSettingPin ? '새 보안 비밀번호 (숫자 6자리 또는 8자리)' : '보안 비밀번호 (숫자 6자리 또는 8자리)'}
+                  </label>
+                  <input
+                    id="app-pin-input"
+                    type="password"
+                    inputMode="numeric"
+                    pattern="[0-9]*"
+                    autoComplete="one-time-code"
+                    maxLength={8}
+                    value={pinInput}
+                    onChange={(e) => {
+                      setPinInput(e.target.value.replace(/[^0-9]/g, ''));
+                      setPinError(false);
+                    }}
+                    placeholder={isSettingPin ? "새 비밀번호" : "비밀번호"}
+                    aria-invalid={pinError}
+                    aria-describedby={pinError && !isSettingPin ? 'app-pin-error' : undefined}
+                    className={cn(
+                      "w-full text-center text-2xl tracking-widest tnum bg-white/50 backdrop-blur-sm border border-white/60 rounded-xl px-4 py-4 font-bold text-brand-dark shadow-inner transition-all",
+                      pinError
+                        ? "border-rose-400 bg-rose-50/50 text-rose-600"
+                        : " "
+                    )}
+                    autoFocus
+                  />
+                </>
+              )}
+              {pinError && !isSettingPin && remainingLockTime === 0 && (
+                <p id="app-pin-error" role="alert" className="text-rose-600 text-xs font-bold animate-bounce">비밀번호가 일치하지 않습니다.</p>
+              )}
+              <button
+                type="submit"
+                disabled={isButtonDisabled}
+                className="w-full flex items-center justify-center space-x-2 bg-brand-dark disabled:opacity-50 disabled:cursor-not-allowed hover:bg-brand-blue text-white py-3.5 rounded-xl text-sm font-semibold transition-all shadow-md active:scale-95"
+              >
+                <span>{submitLabel}</span>
+              </button>
+            </form>
+          )}
           <div className="mt-4 flex flex-col items-center">
-            {user?.email === 'wlgns1232356@gmail.com' && (
+            {isAdmin && pinGateMode === 'verify' && (
               <button
                 type="button"
                 onClick={() => {

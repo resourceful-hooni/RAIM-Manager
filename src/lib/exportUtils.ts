@@ -6,6 +6,40 @@ import { saveAs } from 'file-saver';
 import { EXCEL_TEMPLATE_BASE64 } from './excelTemplateBase64';
 import { base64ToArrayBuffer } from './utils';
 
+/**
+ * 보고서 '작성자:' 칸.
+ * 양식(excelTemplateBase64.ts)에는 이름을 넣지 않고 '작성자:'만 둔다. 내보낼 때 설정 화면에서 입력한 이름으로 채운다.
+ * 이름은 이 기기의 localStorage에만 두고 서버로 보내지 않는다.
+ */
+const REPORT_AUTHOR_KEY = 'reportAuthorName';
+const REPORT_AUTHOR_CELL = 'B2';
+export const REPORT_AUTHOR_MAX_LENGTH = 20;
+/** 보고서 파일의 작성자 정보. 양식을 만든 사람의 이름이 배포되는 파일마다 따라가지 않도록 고정한다 */
+const REPORT_FILE_AUTHOR = '서울로봇인공지능과학관';
+
+const normalizeReportAuthor = (name: string): string =>
+  name.replace(/[\u0000-\u001F\u007F]/g, '').replace(/\s+/g, ' ').trim().slice(0, REPORT_AUTHOR_MAX_LENGTH);
+
+export const getReportAuthorName = (): string => {
+  try {
+    return normalizeReportAuthor(localStorage.getItem(REPORT_AUTHOR_KEY) ?? '');
+  } catch {
+    return '';
+  }
+};
+
+/** 정리한 이름을 저장하고 돌려준다. 빈 이름이면 지운다 */
+export const saveReportAuthorName = (name: string): string => {
+  const normalized = normalizeReportAuthor(name);
+  try {
+    if (normalized) localStorage.setItem(REPORT_AUTHOR_KEY, normalized);
+    else localStorage.removeItem(REPORT_AUTHOR_KEY);
+  } catch {
+    // 저장소를 쓸 수 없는 환경이면 이번 화면에서만 쓴다
+  }
+  return normalized;
+};
+
 export interface DiagnosticReport {
   url: string;
   status?: number;
@@ -279,7 +313,10 @@ export const exportToXLSX = async (currentDateStr: string, allRecords: VisitorRe
       diagnostics.errorStack = zipError.stack;
       throw new Error(`엑셀 템플릿을 해석하는 도중 오류가 발생했습니다 (ZIP 해제 오류): ${zipError.message || zipError}`);
     }
-    
+    workbook.creator = REPORT_FILE_AUTHOR;
+    workbook.lastModifiedBy = REPORT_FILE_AUTHOR;
+    workbook.lastPrinted = undefined;
+
     const [year, month, day] = currentDateStr.split('-').map(Number);
     const validDay = day || 1; 
     const dateObj = new Date(year, month - 1, validDay);
@@ -309,6 +346,9 @@ export const exportToXLSX = async (currentDateStr: string, allRecords: VisitorRe
       baseRowRoom2 = 49;
       tableTitleCell = 'B40';
     }
+
+    const reportAuthor = getReportAuthorName();
+    targetWorksheet.getCell(REPORT_AUTHOR_CELL).value = reportAuthor ? `작성자: ${reportAuthor}` : '작성자:';
 
     if (mode === 'daily') {
       const days = ['일', '월', '화', '수', '목', '금', '토'];
