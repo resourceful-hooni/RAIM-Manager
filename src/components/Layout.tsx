@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { Outlet, NavLink } from 'react-router';
+import { Outlet, NavLink, useLocation } from 'react-router';
 import { Home, BarChart2, Clock, ClipboardList, Settings, WifiOff, LogIn, LogOut, Bot, ChevronRight, Car, Coffee, RefreshCw, KeyRound, BookOpen, X, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn, validatePin } from '@/lib/utils';
@@ -109,6 +109,16 @@ export default function Layout() {
 
   // Initialize Firestore sync
   useFirestoreSync();
+
+  // 대시보드의 Gemini 분석(App Check)이 불러온 reCAPTCHA는 외부 스크립트다. 예약자 이름·연락처를 다루는
+  // 출석부 화면에는 남기지 않도록, 그 스크립트가 들어온 창에서 출석부로 가면 페이지를 새로 불러 내린다.
+  // (주소의 #/attendance…는 그대로라 크롬 확장에서 넘어오는 파일도 새로 불러온 뒤 정상으로 받는다)
+  const location = useLocation();
+  useEffect(() => {
+    if (location.pathname.startsWith('/attendance') && window.__raimRecaptchaLoaded) {
+      window.location.reload();
+    }
+  }, [location.pathname]);
 
   const handleProgramSelect = (program: ProgramType) => {
     setActiveProgram(program);

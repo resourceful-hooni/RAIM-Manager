@@ -16,8 +16,8 @@ RAIM 방문자 관리 시스템은 모바일 및 데스크톱 환경을 완벽�
 ### 2.2 백엔드 (Server-Side Layer)
 * **Runtime & Framework**: Node.js + Express
 * **Role**: 
-  * API 라우팅 및 빌드된 프론트엔드 정적 파일 서빙을 담당합니다.
-  * **보안 계층(Security Layer)**: Gemini API Key와 같은 민감한 시크릿 키가 브라우저에 노출되지 않도록, 프록시 역할을 수행하는 `/api/*` 엔드포인트를 제공합니다.
+  * 로컬 개발 서버(`npm run dev`)와 엑셀 양식 다운로드(`/api/download-template`)만 담당합니다. 운영 사이트는 GitHub Pages 정적 배포라 이 서버가 올라가지 않습니다.
+  * 예전의 Gemini 프록시(`/api/analyze`)는 없앴습니다. Gemini는 브라우저에서 Firebase AI Logic으로 부르고, API 키 대신 App Check로 보호합니다(3.2 참고).
 
 ### 2.3 데이터베이스 및 인증 (Data & Auth Layer)
 * **Database (Firebase Firestore)**: 
@@ -35,12 +35,22 @@ RAIM 방문자 관리 시스템은 모바일 및 데스크톱 환경을 완벽�
 3. **Persistence**: Firestore 서버에 데이터를 기록합니다. 네트워크 단절 시 브라우저 내부 캐시(IndexedDB)에 임시 보관됩니다.
 4. **Broadcast**: 데이터 변경 사항이 실시간 리스너를 통해 연결된 모든 클라이언트 기기로 전파됩니다.
 
-### 3.2 Gemini AI 데이터 분석 파이프라인 (AI Insight Flow)
-1. **Data Aggregation**: 프론트엔드 대시보드 컴포넌트가 `totalRecords`(방문 총합), `sessionAverages`(시간대별 평균), `programTotals`(프로그램별 합계) 등의 원시 데이터를 종합합니다.
-2. **API Proxying**: 클라이언트에서 백엔드(`/api/ai-insight`)로 종합된 JSON 통계 데이터를 전송합니다.
-3. **Prompt Engineering**: 백엔드는 전달받은 다각적 데이터를 기반으로 "단순 텍스트 요약이 아닌 심층적인 운영 방향을 제시하라"는 시스템 프롬프트 규칙을 삽입하여 LLM에 질문을 구성합니다.
-4. **LLM Processing**: Google GenAI(`gemini-1.5-flash` 등) 모델이 가장 붐비는 시간대, 타겟 연령층의 쏠림 현상 등을 분석하여 텍스트를 추론합니다.
-5. **Output Delivery**: 생성된 AI 인사이트를 클라이언트가 수신하여 대시보드 최상단 위젯에 자연스러운 타이핑 애니메이션으로 출력합니다.
+### 3.2 데이터 분석 인사이트 파이프라인 (Insight Flow)
+1. **사실 계산** (`src/lib/visitorInsights.ts`): 고른 체험관의 기록을 기준일(보고 있는 기간의 마지막 날, 최대 어제)까지 모아 날짜별 합계를 낸 뒤 요일별 흐름·공휴일 개관·자율 관람 시간대·예약 회차(노쇼·취소율)·최근 28일 추이·체험관 비교·관람객 구성을 계산합니다. 월요일은 정기 휴관이라 요일 비교에서 빼고, 공휴일(`src/lib/koreanHolidays.ts`)과 월요일에 문을 연 날은 따로 묶습니다. 운영일 4일 미만은 순위를 매기지 않습니다.
+2. **자동 분석 문장**: 계산한 숫자만으로 주제별 문장을 만들어 바로 보여 줍니다(Gemini 연결이 없어도 동작).
+3. **Gemini 다듬기** (`src/lib/aiInsights.ts`): 연결 설정을 마친 운영 사이트에서만 Firebase AI Logic(Gemini Developer API)으로 계산한 사실(JSON)을 보내 구조화된 JSON으로 주제별 문장을 받습니다. API 키는 쓰지 않고 App Check(reCAPTCHA Enterprise) 제한 사용 토큰으로 보호합니다. 모델 이름은 Remote Config `ai_insight_model`로 바꿀 수 있습니다.
+4. **검사**: Gemini 문장의 숫자가 사실에 없거나, 월요일을 붐비는 요일로 말하거나, 제목·목록 같은 마크다운을 쓰면 그 주제는 버리고 자동 분석 문장을 씁니다.
+5. **저장**: 같은 사실이면 이 기기(localStorage, 집계 숫자뿐)에 저장한 결과를 다시 쓰고, 실패하면 30분 동안 다시 부르지 않습니다. 기준일이 어제까지라 실시간 집계로는 다시 부르지 않습니다.
+6. **외부 스크립트 격리**: reCAPTCHA 스크립트가 들어온 창에서 출석부(예약자 정보) 화면으로 가면 페이지를 새로 불러 그 스크립트를 내립니다(`Layout.tsx`).
+
+#### Gemini 연결 설정 (최초 1회, Firebase 콘솔)
+1. Google Cloud 콘솔 > 보안 > reCAPTCHA(Fraud Defense)에서 **웹·점수 기반** 키를 만들고 도메인에 `raim.kimjihoon.me`만 넣습니다(체크박스 문제 사용 안 함, localhost 넣지 않음).
+2. Firebase 콘솔 > 보안 > App Check > 앱 탭에서 웹 앱을 위 키(reCAPTCHA Enterprise)로 등록합니다.
+3. Firebase 콘솔 > AI 서비스 > AI Logic > 시작하기에서 **Gemini Developer API**를 고릅니다(Spark 요금제 가능).
+4. App Check > API 탭에서 Firebase AI Logic이 **적용됨(Enforced)**인지 확인하고, 재사용 방지(Replay protection)도 켭니다.
+5. 웹 API 키에 API 제한을 걸었다면 허용 목록에 Firebase AI Logic API와 Remote Config API를 넣습니다(Gemini Developer API는 넣지 않습니다).
+6. 1번 키의 **사이트 키**를 `src/lib/aiInsights.ts`의 `appCheckSiteKey`에 넣고 배포합니다. (공개되는 값이라 코드에 넣어도 됩니다)
+7. (선택) Remote Config에 `ai_insight_model` 매개변수를 만들어 모델을 바꿀 수 있습니다. 기본값은 코드의 `defaultModel`입니다.
 
 ### 3.3 엑셀(XLSX) 리포트 파이프라인 (Report Generation Flow)
 1. **Trigger**: 관리자가 대시보드에서 '엑셀 내보내기'를 클릭합니다.

@@ -7,7 +7,9 @@
 
 2. **데이터 매핑**:
    - '예약 수', '취소', '노쇼' 등의 데이터는 사용자가 첨부한 이미지 UI와 동일하게 UI 상에서 입력받고 엑셀에도 정확히 매핑해야 합니다.
-   - AI 인사이트는 단순히 텍스트만 넣지 말고 대시보드의 다양한 데이터(totalRecords, sessionAverages, programTotals 등)를 prompt에 넘겨서 다양하고 깊이있는 분석 결과를 반환하도록 합니다.
+   - 데이터 분석 인사이트는 숫자를 반드시 `src/lib/visitorInsights.ts`에서 계산합니다. 평균은 '문을 연 날' 하루 기준이고, 월요일(정기 휴관)은 요일 비교에서 빼며, 공휴일과 월요일에 문을 연 날은 따로 묶습니다. 공휴일 목록(`src/lib/koreanHolidays.ts`)은 해마다 다음 해를 추가합니다(설날·부처님오신날·추석은 한국 음력, `Intl` dangi 달력으로 확인).
+   - Gemini(`src/lib/aiInsights.ts`)는 계산한 사실(JSON)을 문장으로 다듬기만 합니다. 서버 프록시나 API 키를 다시 만들지 말고 Firebase AI Logic + App Check(reCAPTCHA Enterprise)를 씁니다. Gemini 문장은 `validateAiText` 검사(사실에 없는 숫자, 월요일 정점, 마크다운)를 통과해야만 보여 주고, 아니면 자동 분석 문장을 씁니다. 화면에 Gemini라고 표시하는 것은 실제로 Gemini 문장을 보여 줄 때뿐입니다.
+   - reCAPTCHA는 외부 스크립트이므로 출석부(예약자 정보) 화면에 같이 두지 않습니다(`Layout.tsx`가 새로 불러 내림). Gemini에는 방문 인원 집계만 보내고 예약자 정보는 보내지 않습니다.
 
 3. **예약자 개인정보 취급 (출석부 변환 기능)**:
    - 예약현황조회 업로드로 들어온 **신청자 이름·휴대폰번호는 어떤 경우에도 서버에 남기지 않습니다.** Firestore 저장, `/api/*` 전송, 콘솔 출력, localStorage·IndexedDB 저장 모두 금지입니다.
