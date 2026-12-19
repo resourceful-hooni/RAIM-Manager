@@ -23,7 +23,7 @@ RAIM 방문자 관리 시스템은 모바일 및 데스크톱 환경을 완벽�
 * **Database (Firebase Firestore)**: 
   * `initializeFirestore`와 `persistentLocalCache` 전략을 사용하여, 기기가 오프라인 상태일 때는 IndexedDB에 로컬로 데이터를 쌓고, 온라인 상태로 전환 시 Firestore 백엔드와 백그라운드에서 데이터를 병합(Sync)합니다.
   * 실시간 리스너 설정을 통해 카운터에서 입력한 데이터가 대시보드를 띄워둔 모든 모니터에 즉각 반영됩니다.
-* **Authentication (Firebase Auth)**: 이메일/비밀번호 기반 로그인 시스템과 함께 특정 계정(`wlgns1232356@gmail.com`)에 최고 관리자 권한을 부여해 보안 PIN 초기화 등을 관리합니다.
+* **Authentication (Firebase Auth)**: 구글 계정 로그인 뒤 직원 공용 보안 PIN을 한 번 더 확인합니다. PIN은 `settings/app`에 PBKDF2-SHA256 해시로만 저장되며, 지정된 최고 관리자 계정(코드에는 이메일의 SHA-256 값만 있음)이 PIN을 처음 정하거나 초기화합니다.
 
 ---
 

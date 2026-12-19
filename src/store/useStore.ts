@@ -3,6 +3,7 @@ import { useEffect } from 'react';
 import { db, auth } from '@/lib/firebase';
 import { collection, doc, setDoc, updateDoc, onSnapshot, getDocFromServer, query, increment } from 'firebase/firestore';
 import { handleFirestoreError, OperationType } from '@/lib/firestoreUtils';
+import { createLegacyPinBlocker, hashPin, readPinRecord, type PinRecord } from '@/lib/pinSecurity';
 
 export type RecordType = 'autonomous' | 'reserved';
 export type ProgramType = '무인자동차' | '스낵헌터' | '메디봇';
@@ -78,10 +79,40 @@ interface AppState {
   lastAction: LastAction | null;
   actionHistory: LastAction[];
   undoLastAction: () => Promise<void>;
-  appPin: string;
-  setAppPinAction: (pin: string) => void;
-  updateAppPin: (pin: string) => Promise<void>;
+  /** settings/app에 저장된 PIN 기록(해시). null이면 아직 정하지 않았다 */
+  pinRecord: PinRecord | null;
+  /** loading: 아직 서버에서 확인하지 못함 · ready: 확인됨 · error: 읽지 못함 */
+  pinStatus: PinStatus;
+  setPinState: (record: PinRecord | null, status: PinStatus) => void;
+  /** 이 창에서 확인을 마친 PIN의 솔트. PIN을 새로 정하면 값이 달라져 다시 확인해야 한다 */
+  pinVerifiedSalt: string | null;
+  markPinVerified: (salt: string | null) => void;
+  /** 새 PIN을 해시로 저장한다 (최고 관리자 화면에서만 부른다) */
+  updateAppPin: (pin: string) => Promise<PinRecord>;
 }
+
+export type PinStatus = 'loading' | 'ready' | 'error';
+
+const PIN_VERIFIED_KEY = 'pinVerifiedSalt';
+
+/** 이 창에서 확인한 PIN 표시를 읽는다. 예전 버전의 확인 표시('isPinVerified')는 더 쓰지 않으므로 지운다 */
+const readVerifiedSalt = (): string | null => {
+  try {
+    sessionStorage.removeItem('isPinVerified');
+    return sessionStorage.getItem(PIN_VERIFIED_KEY);
+  } catch {
+    return null;
+  }
+};
+
+const saveVerifiedSalt = (salt: string | null) => {
+  try {
+    if (salt) sessionStorage.setItem(PIN_VERIFIED_KEY, salt);
+    else sessionStorage.removeItem(PIN_VERIFIED_KEY);
+  } catch {
+    // 저장소를 쓸 수 없는 환경이면 이 창에서만 기억한다
+  }
+};
 
 const getRecordProgram = (record: VisitorRecord): ProgramType => record.program || '무인자동차';
 
@@ -122,8 +153,11 @@ export const useStore = create<AppState>((set, get) => ({
   pendingSyncCount: 0,
   lastAction: null,
   actionHistory: [],
-  appPin: '', // Default PIN
-  
+  // 기본 PIN은 두지 않는다. 서버에서 PIN 기록을 받기 전까지는 아무 번호도 통과시키지 않는다.
+  pinRecord: null,
+  pinStatus: 'loading',
+  pinVerifiedSalt: readVerifiedSalt(),
+
   globalRecentActions: {},
   setGlobalRecentActions: (actions) => set({ globalRecentActions: actions }),
   
@@ -154,17 +188,37 @@ export const useStore = create<AppState>((set, get) => ({
     }
   },
 
-  setAppPinAction: (pin) => set({ appPin: pin }),
-  
+  setPinState: (pinRecord, pinStatus) => set({ pinRecord, pinStatus }),
+
+  markPinVerified: (salt) => {
+    saveVerifiedSalt(salt);
+    set({ pinVerifiedSalt: salt });
+  },
+
   updateAppPin: async (pin) => {
-    // Optimistic update
-    set({ appPin: pin });
+    const record = await hashPin(pin);
+    const previousVerifiedSalt = get().pinVerifiedSalt;
+    // 새 번호를 정한 이 창은 다시 묻지 않는다 (다른 기기는 새 번호로 다시 들어와야 한다)
+    saveVerifiedSalt(record.salt);
+    set({ pinRecord: record, pinStatus: 'ready', pinVerifiedSalt: record.salt });
     try {
-      // settings/app에는 '최근 입력자'(recentActions)도 같이 들어 있어 merge로 pin만 바꾼다.
-      await setDoc(doc(db, 'settings', 'app'), { pin }, { merge: true });
+      // settings/app에는 '최근 입력자'(recentActions)도 같이 들어 있어 merge로 PIN 칸만 바꾼다.
+      // 번호는 저장하지 않고 해시만 저장한다. 예전 평문 pin 칸은 지우지 않고 아무도 입력할 수 없는 값으로 덮어쓴다
+      // (지우면 아직 새로고침하지 않은 예전 화면이 코드에 있던 기본 번호로 돌아간다).
+      await setDoc(doc(db, 'settings', 'app'), {
+        pinHash: record.hash,
+        pinSalt: record.salt,
+        pinIterations: record.iterations,
+        pinUpdatedAt: Date.now(),
+        pin: createLegacyPinBlocker(),
+      }, { merge: true });
     } catch (error) {
+      // 저장에 실패하면 이 창의 확인 표시를 되돌린다 (PIN 기록은 서버 스냅샷이 되돌린다)
+      saveVerifiedSalt(previousVerifiedSalt);
+      set({ pinVerifiedSalt: previousVerifiedSalt });
       handleFirestoreError(error, OperationType.WRITE, 'settings/app');
     }
+    return record;
   },
 
   setRecords: (records, pendingCount = 0) => set({ records, pendingSyncCount: pendingCount, isInitialized: true }),
@@ -524,7 +578,7 @@ export const useStore = create<AppState>((set, get) => ({
 // Initialize listener
 export function useFirestoreSync() {
   const setRecords = useStore(state => state.setRecords);
-  const setAppPinAction = useStore(state => state.setAppPinAction);
+  const setPinState = useStore(state => state.setPinState);
   const setGlobalRecentActions = useStore(state => state.setGlobalRecentActions);
 
   useEffect(() => {
@@ -561,23 +615,24 @@ export function useFirestoreSync() {
           handleFirestoreError(error, OperationType.LIST, 'records');
         });
 
-        unsubscribeSettings = onSnapshot(doc(db, 'settings', 'app'), (docSnap) => {
-          if (docSnap.exists()) {
-            const data = docSnap.data();
-            if (data.pin) {
-              setAppPinAction(data.pin);
-            }
-            if (data.recentActions) {
-              setGlobalRecentActions(data.recentActions);
-            }
+        // 캐시에서 온 '없음'은 믿지 않는다 (처음 쓰는 기기가 오프라인이면 캐시에 문서가 없을 뿐이다).
+        // 서버가 확인해 준 뒤에도 같은 내용이면 스냅샷이 다시 오지 않으므로 메타데이터 변경도 받는다.
+        unsubscribeSettings = onSnapshot(doc(db, 'settings', 'app'), { includeMetadataChanges: true }, (docSnap) => {
+          const data = docSnap.exists() ? docSnap.data() : undefined;
+          const record = readPinRecord(data);
+          setPinState(record, record !== null || !docSnap.metadata.fromCache ? 'ready' : 'loading');
+          if (data?.recentActions) {
+            setGlobalRecentActions(data.recentActions);
           }
         }, (error) => {
           console.error("Error fetching settings:", error);
+          setPinState(null, 'error');
         });
       } else {
         if (unsubscribeRecords) unsubscribeRecords();
         if (unsubscribeSettings) unsubscribeSettings();
         setRecords([], 0);
+        setPinState(null, 'loading');
       }
     });
 
@@ -586,5 +641,5 @@ export function useFirestoreSync() {
       if (unsubscribeRecords) unsubscribeRecords();
       if (unsubscribeSettings) unsubscribeSettings();
     };
-  }, [setRecords, setAppPinAction, setGlobalRecentActions]);
+  }, [setRecords, setPinState, setGlobalRecentActions]);
 }

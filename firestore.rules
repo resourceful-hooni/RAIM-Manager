@@ -67,7 +67,8 @@ service cloud.firestore {
 
     match /allowed_users/{email} {
       allow read: if isAllowedUser();
-      allow write: if isAuthenticated() && request.auth.token.email == 'raimseoul08@gmail.com';
+      // 앱은 이 목록을 쓰지 않는다. 고칠 때는 Firebase 콘솔에서 직접 고친다 (계정 이메일을 이 파일에 적지 않는다)
+      allow write: if false;
     }
 
     match /records/{recordId} {
