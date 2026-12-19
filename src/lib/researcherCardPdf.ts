@@ -4,7 +4,7 @@ import { RESEARCHER_CARD_LAYOUT as LAYOUT, parseIssueDate } from './researcherCa
 /**
  * 주니어 연구원증 PDF 생성 (이름·월·일만 찍는 인쇄용, 학생 한 명에 한 장).
  *
- * 미리 인쇄해 둔 카드에 덧찍는 용도라 기본은 글자만 있는 빈 페이지다.
+ * 미리 인쇄해 재단한 카드(90 × 50mm)에 덧찍는 용도라 기본은 글자만 있는 카드 크기 빈 페이지다.
  * withDesign을 켜면 카드 디자인 그림을 깔아, 일반 종이에 시험 인쇄해 위치를 확인할 수 있다.
  *
  * 글꼴·그림은 인자로 받는다 (브라우저에서는 researcherCardAssets.ts가 번들에 넣은 값을 넘기고,
@@ -46,11 +46,25 @@ export const buildResearcherCardPdf = (input: ResearcherCardInput, assets: Resea
   doc.setFont(FONT_ID, 'normal');
   doc.setTextColor(LAYOUT.textColor[0], LAYOUT.textColor[1], LAYOUT.textColor[2]);
 
+  // 디자인 PDF(재단 여분 포함)에서 잰 좌표를 재단된 카드 기준으로 옮긴다
+  const x = (designX: number) => designX - LAYOUT.trimOffsetX;
+  const y = (designY: number) => designY - LAYOUT.trimOffsetY;
+
   input.names.forEach((rawName, index) => {
     if (index > 0) doc.addPage(size, 'landscape');
     if (input.withDesign) {
+      // 여분까지 든 디자인 그림을 재단선에 맞춰 깔고, 페이지 밖으로 나간 여분은 잘린다.
       // 같은 별칭을 쓰면 그림은 PDF 안에 한 번만 들어간다
-      doc.addImage(assets.backgroundDataUrl, 'JPEG', 0, 0, LAYOUT.pageWidth, LAYOUT.pageHeight, BACKGROUND_ALIAS, 'FAST');
+      doc.addImage(
+        assets.backgroundDataUrl,
+        'JPEG',
+        x(0),
+        y(0),
+        LAYOUT.designWidth,
+        LAYOUT.designHeight,
+        BACKGROUND_ALIAS,
+        'FAST',
+      );
     }
 
     // 맥에서 복사한 이름은 자모가 풀린(NFD) 채로 올 수 있어 합쳐 둔다
@@ -60,11 +74,12 @@ export const buildResearcherCardPdf = (input: ResearcherCardInput, assets: Resea
     if (width > LAYOUT.name.maxWidth) {
       doc.setFontSize(Math.max(LAYOUT.name.minFontSize, (LAYOUT.name.fontSize * LAYOUT.name.maxWidth) / width));
     }
-    doc.text(name, LAYOUT.name.x, LAYOUT.name.baseline, { baseline: 'alphabetic' });
+    doc.text(name, x(LAYOUT.name.x), y(LAYOUT.name.baseline), { baseline: 'alphabetic' });
 
     doc.setFontSize(LAYOUT.date.fontSize);
-    doc.text(String(date.month), LAYOUT.date.monthRight, LAYOUT.date.baseline, { align: 'right', baseline: 'alphabetic' });
-    doc.text(String(date.day), LAYOUT.date.dayRight, LAYOUT.date.baseline, { align: 'right', baseline: 'alphabetic' });
+    const dateY = y(LAYOUT.date.baseline);
+    doc.text(String(date.month), x(LAYOUT.date.monthRight), dateY, { align: 'right', baseline: 'alphabetic' });
+    doc.text(String(date.day), x(LAYOUT.date.dayRight), dateY, { align: 'right', baseline: 'alphabetic' });
   });
 
   return doc.output('arraybuffer');

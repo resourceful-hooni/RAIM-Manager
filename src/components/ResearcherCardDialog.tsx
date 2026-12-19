@@ -189,7 +189,7 @@ export default function ResearcherCardDialog({ group, busy, onClose, onSubmit }:
           </button>
 
           <p className="text-2xs font-medium text-brand-muted leading-relaxed">
-            용지는 카드 크기(92 × 52mm), 배율은 <strong className="text-brand-dark">실제 크기(100%)</strong>로 인쇄하세요. 위치가
+            용지는 재단된 카드 크기(90 × 50mm), 배율은 <strong className="text-brand-dark">실제 크기(100%)</strong>로 인쇄하세요. 위치가
             어긋나면 먼저 시험 인쇄로 확인해 주세요.
           </p>
         </div>

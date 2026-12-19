@@ -9,18 +9,35 @@ import type { ReservationEntry, ReservationGroup } from './reservationUtils';
  * 네트워크 요청·로그 출력·브라우저 저장소 저장을 하지 않는다.
  */
 
+/** 1mm = 72/25.4 pt */
+const MM = 72 / 25.4;
+/** 디자인 PDF(작업 크기 92 × 52mm, 사방 1mm 여분)의 실제 페이지 크기 */
+const DESIGN_WIDTH = 261.12;
+const DESIGN_HEIGHT = 147.12;
+/** 재단된 카드 크기 (명함 90 × 50mm) */
+const CARD_WIDTH = 90 * MM;
+const CARD_HEIGHT = 50 * MM;
+
 /**
  * 연구원증 앞면 좌표 (단위 pt, 왼쪽 위 기준).
- * src/assets/researcher-card/주니어_연구원증_인쇄용.pdf 에서 잰 값이다.
+ * name·date 좌표는 src/assets/researcher-card/주니어_연구원증_인쇄용.pdf(작업 크기)에서 잰 값이고,
+ * PDF를 만들 때 trimOffset만큼 빼서 재단된 카드(90 × 50mm) 기준으로 옮긴다.
+ * (디자인 PDF에 TrimBox가 따로 없어, 제작 사양대로 재단선이 가운데에 있다고 본다)
  * - 이름: '이름' 글자(Pretendard Medium 5.4pt)와 같은 기준선에 오른쪽으로 이어 쓴다.
  * - 월·일: 인쇄된 '2027.' 뒤의 점 두 개 바로 앞에 오른쪽 맞춤으로 쓴다
  *   ('2027.'과 같은 Pretendard Bold 6pt·같은 색이라 붙여 쓰면 '2027. 3. 15.'처럼 읽힌다).
  * 카드 디자인이 바뀌면 이 값을 다시 재야 한다.
  */
 export const RESEARCHER_CARD_LAYOUT = {
-  /** 카드 크기 (92.1 × 51.9mm, 디자인 PDF와 같다) */
-  pageWidth: 261.12,
-  pageHeight: 147.12,
+  /** 출력 페이지 = 재단된 카드 크기 (90 × 50mm) */
+  pageWidth: CARD_WIDTH,
+  pageHeight: CARD_HEIGHT,
+  /** 디자인 PDF 페이지 크기 (시험 인쇄용 배경 그림을 이 크기로 깐다) */
+  designWidth: DESIGN_WIDTH,
+  designHeight: DESIGN_HEIGHT,
+  /** 디자인 좌표 → 카드 좌표로 옮길 때 빼는 재단 여분 (약 1mm) */
+  trimOffsetX: (DESIGN_WIDTH - CARD_WIDTH) / 2,
+  trimOffsetY: (DESIGN_HEIGHT - CARD_HEIGHT) / 2,
   /** 인쇄된 글자색 #0F1A30 */
   textColor: [15, 26, 48] as const,
   name: {
