@@ -11,12 +11,14 @@
 
 3. **예약자 개인정보 취급 (출석부 변환 기능)**:
    - 예약현황조회 업로드로 들어온 **신청자 이름·휴대폰번호는 어떤 경우에도 서버에 남기지 않습니다.** Firestore 저장, `/api/*` 전송, 콘솔 출력, localStorage·IndexedDB 저장 모두 금지입니다.
-   - 관련 코드(`src/lib/reservationUtils.ts`, `attendanceExport.ts`, `attendanceDownload.ts`, `smsMessage.ts`, `src/pages/AttendancePage.tsx`)에는 `fetch`·`@/lib/firebase`·`useStore`·`console.*`를 넣지 마십시오. 데이터는 페이지의 로컬 상태에만 두고, 오류 메시지·토스트에는 건수만 노출합니다.
+   - 관련 코드(`src/lib/reservationUtils.ts`, `attendanceExport.ts`, `attendanceDownload.ts`, `smsMessage.ts`, `researcherCard.ts`, `researcherCardPdf.ts`, `src/pages/AttendancePage.tsx`, `src/components/ResearcherCardDialog.tsx`)에는 `fetch`·`@/lib/firebase`·`useStore`·`console.*`를 넣지 마십시오. 데이터는 페이지의 로컬 상태에만 두고, 오류 메시지·토스트에는 건수만 노출합니다.
    - `exportUtils.ts`의 `showDiagnosticsModal`은 파일 원본 바이트를 화면과 클립보드에 노출하므로 이 기능에서 절대 재사용하지 마십시오.
    - 출석부 양식도 1번 규칙과 같은 이유로 `src/lib/attendanceTemplateBase64.ts`에 인라인되어 있습니다. 양식을 고쳤다면 `public/sheets/출석부양식.xlsx`를 수정한 뒤 `node scripts/generate-attendance-template.mjs`로 다시 생성하십시오. (서비스 워커가 이진 xlsx를 손상시키는 문제 때문에 `fetch` 방식으로 되돌리면 안 됩니다.)
    - 문자발송 CSV는 문자발송 프로그램 규격에 맞춰 **CP949 인코딩·CRLF·헤더 없음**을 유지해야 합니다. UTF-8 BOM을 넣으면 안 됩니다.
    - 문자 내용(.txt)은 `src/lib/smsMessage.ts`의 프로그램별 양식에서 **날짜만** 이용일로 바꿔 만듭니다(예: `10월 18일(일)`). 시간·장소·안내 문구는 양식 그대로 고정이고, 받은 양식 파일과 같은 **UTF-8(BOM 없음)·LF**로 저장합니다. 프로그램이 바뀌면 `SMS_MESSAGE_TEMPLATES`를 고치십시오.
    - '전체 ZIP으로 내려받기'는 모든 회차의 출석부·문자발송 명단·문자 내용을 ZIP 하나로 묶습니다. ZIP 안의 출석부와 CSV는 회차별 버튼과 같은 함수(`buildAttendanceFile`·`buildSmsCsvFile`)로 만들어 내용이 달라지지 않게 하십시오.
+   - **주니어 연구원증 PDF**(자율주행 회차 카드의 '연구원증 PDF' 버튼)는 미리 인쇄한 카드에 **이름과 발급일 월·일만** 찍는 글자 전용 PDF입니다. 연도(2027)는 카드에 인쇄돼 있습니다. 좌표·크기·색은 `src/lib/researcherCard.ts`의 `RESEARCHER_CARD_LAYOUT`에 있고, `src/assets/researcher-card/주니어_연구원증_인쇄용.pdf`에서 잰 값입니다. 디자인 PDF는 재단 여분 1mm가 든 작업 크기(92 × 52mm)이고, 출력 PDF는 재단된 카드 크기(90 × 50mm)라서 `trimOffsetX/Y`만큼 좌표를 옮겨 찍습니다. 카드 디자인이 바뀌면 PDF를 바꾸고 좌표를 다시 재며, `front.jpg`(시험 인쇄용 배경, 앞면 300dpi)도 새로 뽑으십시오. PDF 문서 정보(제목 등)와 파일 이름에 학생 이름을 넣지 마십시오.
+   - 연구원증 글꼴 `src/fonts/RAIMCardSans-Bold.ttf`는 Pretendard Bold의 서브셋(한글 음절 11,172자 + 기본 라틴)입니다. OFL 예약 글꼴 이름 때문에 이름을 바꿨으니 'Pretendard'로 되돌리지 마십시오. 글꼴과 배경 그림은 출석부 양식과 같은 이유로 `?inline`으로 번들에 넣고 `fetch`하지 않습니다.
    - 크롬 확장에서 파일을 받는 `src/lib/extensionBridge.ts`도 같은 규칙을 따릅니다. 확장과는 `chrome.runtime.sendMessage(확장 ID, …)` 1:1 채널로만 주고받고, **`window.postMessage`로 예약자 파일을 넘기지 마십시오**(같은 페이지에 붙은 다른 확장이 엿볼 수 있습니다). 확장으로 돌려보내는 결과에는 **파일 식별자와 회차 수만** 담습니다. 이름·연락처·파일 내용을 결과 메시지에 넣지 마십시오.
    - `public/sheets/출석부양식.xlsx`는 **엑셀이나 ExcelJS로만 편집**하십시오. openpyxl(파이썬)로 저장한 양식을 쓰면 그 양식으로 만든 출석부를 엑셀이 복구하려 듭니다. 양식을 고친 뒤에는 반드시 실제 엑셀에서 결과물을 열어 확인하십시오.
 

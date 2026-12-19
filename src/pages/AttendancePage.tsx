@@ -8,6 +8,7 @@ import {
   FileArchive,
   FileSpreadsheet,
   FileText,
+  IdCard,
   MessageSquare,
   ShieldCheck,
   Trash2,
@@ -34,9 +35,13 @@ import { CsvEncoding, XLSX_MIME, attendanceFileName, smsFileName, smsMessageFile
 import {
   downloadAttendanceXlsx,
   downloadAttendanceZip,
+  downloadResearcherCards,
   downloadSmsCsv,
   downloadSmsMessageTxt,
 } from '@/lib/attendanceDownload';
+import { collectStudentNames, isResearcherCardProgram } from '@/lib/researcherCard';
+import type { ResearcherCardInput } from '@/lib/researcherCardPdf';
+import ResearcherCardDialog from '@/components/ResearcherCardDialog';
 import { collectDroppedFiles, expandToWorkbooks } from '@/lib/fileDropUtils';
 import { buildSmsMessage } from '@/lib/smsMessage';
 import {
@@ -89,6 +94,8 @@ export default function AttendancePage() {
   const [showPersonalData, setShowPersonalData] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
+  /** 연구원증 만들기 창을 연 회차 (옵션이 바뀌어도 최신 명단을 쓰도록 id로 기억한다) */
+  const [cardGroupId, setCardGroupId] = useState<string | null>(null);
   /** 크롬 확장 연결 상태 (확인 전에는 null) */
   const [extensionStatus, setExtensionStatus] = useState<ExtensionStatus | null>(null);
 
@@ -96,6 +103,9 @@ export default function AttendancePage() {
     () => rawGroups.map((group) => resolveGroup(group, { includeCancelled, sortOrder })),
     [rawGroups, includeCancelled, sortOrder],
   );
+
+  // 초기화로 회차가 사라지면 창도 함께 닫힌다
+  const cardGroup = groups.find((group) => group.id === cardGroupId) ?? null;
 
   // 회차마다 양식을 골라 날짜만 바꾼 문자 내용 (신청자 정보와 무관해 옵션이 바뀌어도 같다)
   const cards = useMemo(() => groups.map((group) => ({ group, message: buildSmsMessage(group) })), [groups]);
@@ -344,6 +354,24 @@ export default function AttendancePage() {
       toast.success('문자 내용을 내려받았습니다.');
     } catch {
       toast.error('문자 내용 파일을 만드는 중 오류가 발생했습니다.');
+    }
+  };
+
+  /** 자율주행 회차의 주니어 연구원증 PDF (안내에는 장수만 보여 준다) */
+  const handleDownloadCards = async (group: ReservationGroup, input: ResearcherCardInput) => {
+    try {
+      setIsProcessing(true);
+      await downloadResearcherCards(group, input, needsTime(group));
+      toast.success(
+        input.withDesign
+          ? `시험 인쇄용 연구원증을 내려받았습니다. (${input.names.length}장)`
+          : `연구원증을 내려받았습니다. (${input.names.length}장)`,
+      );
+      setCardGroupId(null);
+    } catch {
+      toast.error('연구원증을 만드는 중 오류가 발생했습니다.');
+    } finally {
+      setIsProcessing(false);
     }
   };
 
@@ -790,6 +818,19 @@ export default function AttendancePage() {
                   <FileText className="w-4 h-4" />
                   <span>문자내용 TXT</span>
                 </button>
+                {isResearcherCardProgram(group) && (
+                  <button
+                    type="button"
+                    onClick={() => setCardGroupId(group.id)}
+                    disabled={isProcessing}
+                    className={cn(ACTION_BUTTON, 'flex-1 bg-sky-700 hover:bg-sky-800 border border-sky-800/40 text-white shadow-md')}
+                  >
+                    <IdCard className="w-4 h-4" />
+                    <span>
+                      연구원증 PDF (<span className="tnum">{collectStudentNames(group.entries).names.length}</span>명)
+                    </span>
+                  </button>
+                )}
               </div>
 
               <p className="text-2xs font-medium text-brand-muted mt-3 leading-relaxed">
@@ -810,6 +851,15 @@ export default function AttendancePage() {
       )}
 
       {totalEntries > 0 && <div className="pb-10" />}
+
+      {cardGroup && (
+        <ResearcherCardDialog
+          group={cardGroup}
+          busy={isProcessing}
+          onClose={() => setCardGroupId(null)}
+          onSubmit={(input) => handleDownloadCards(cardGroup, input)}
+        />
+      )}
     </div>
   );
 }
