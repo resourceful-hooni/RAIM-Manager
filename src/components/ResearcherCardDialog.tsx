@@ -6,6 +6,7 @@ import type { ReservationGroup } from '@/lib/reservationUtils';
 import {
   PRINTED_CARD_YEAR,
   collectStudentNames,
+  todayIsoDate,
   findUnsupportedNames,
   parseIssueDate,
   parseNameLines,
@@ -13,15 +14,17 @@ import {
 import type { ResearcherCardInput } from '@/lib/researcherCardPdf';
 
 /**
- * 주니어 연구원증 만들기 창 (출석부 화면의 자율주행 회차 카드에서 연다).
+ * 주니어 연구원증 만들기 창.
  *
- * 확정 예약의 학생 이름과 이용일을 미리 채워 두고, 직원이 고친 뒤 PDF로 내려받는다.
+ * 자율주행 회차 카드에서 열면 확정 예약의 학생 이름과 이용일을 미리 채워 두고,
+ * '직접 만들기'로 열면(group = null) 빈 이름 칸과 오늘 날짜로 시작한다. 직원이 고친 뒤 PDF로 내려받는다.
  * [개인정보 보호] 이름은 이 창의 로컬 상태에만 있고 닫으면 사라진다.
  * 네트워크 요청·로그 출력·브라우저 저장소 저장을 하지 않는다.
  */
 
 interface ResearcherCardDialogProps {
-  group: ReservationGroup;
+  /** 예약 회차에서 열었으면 그 회차, 직접 만들기면 null */
+  group: ReservationGroup | null;
   busy: boolean;
   onClose: () => void;
   onSubmit: (input: ResearcherCardInput) => void;
@@ -33,9 +36,12 @@ const HINT = 'text-2xs font-medium text-brand-muted mt-1.5 leading-relaxed';
 const WARN = 'mt-1.5 flex items-start gap-1.5 text-2xs font-bold text-amber-700 leading-relaxed';
 
 export default function ResearcherCardDialog({ group, busy, onClose, onSubmit }: ResearcherCardDialogProps) {
-  const initial = useMemo(() => collectStudentNames(group.entries), [group]);
+  const initial = useMemo(
+    () => (group ? collectStudentNames(group.entries) : { names: [] as string[], missingCount: 0 }),
+    [group],
+  );
   const [namesText, setNamesText] = useState(() => initial.names.join('\n'));
-  const [issueDate, setIssueDate] = useState(group.useDate);
+  const [issueDate, setIssueDate] = useState(() => group?.useDate || todayIsoDate());
   const [withDesign, setWithDesign] = useState(false);
   const dialogRef = useModalA11y(true, busy ? undefined : onClose);
 
@@ -69,8 +75,14 @@ export default function ResearcherCardDialog({ group, busy, onClose, onSubmit }:
                 주니어 연구원증 만들기
               </h2>
               <p className="text-2xs font-medium text-brand-muted truncate">
-                {group.programName} · {group.useDate}
-                {group.timeRange && ` ${group.timeRange}`}
+                {group ? (
+                  <>
+                    {group.programName} · {group.useDate}
+                    {group.timeRange && ` ${group.timeRange}`}
+                  </>
+                ) : (
+                  '직접 입력 — 예약 파일 없이 만듭니다'
+                )}
               </p>
             </div>
           </div>

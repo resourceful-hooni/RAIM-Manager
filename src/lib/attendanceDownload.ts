@@ -69,7 +69,8 @@ export const downloadAttendanceZip = async (
  * 글꼴(2MB)이 든 생성 모듈은 버튼을 누를 때만 불러온다. 파일 이름에는 회차 정보만 들어간다.
  */
 export const downloadResearcherCards = async (
-  group: ReservationGroup,
+  /** 파일 이름에 쓸 회차 정보 (직접 만들기면 manualCardSource) */
+  group: Pick<ReservationGroup, 'mmdd' | 'programShortName' | 'timeRange'>,
   input: ResearcherCardInput,
   withTime = false,
 ): Promise<string> => {

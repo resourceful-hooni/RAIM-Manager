@@ -115,6 +115,17 @@ export const parseIssueDate = (value: string): { year: number; month: number; da
   return { year, month, day };
 };
 
+/** 오늘 날짜 "2027-03-15" (기기 시간대 기준, 직접 만들기의 발급일 기본값) */
+export const todayIsoDate = (now: Date = new Date()): string =>
+  `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+
+/** 직접 만들기의 파일 이름 정보 (→ "0315 연구원증_직접 입력.pdf") */
+export const manualCardSource = (issueDate: string): Pick<ReservationGroup, 'mmdd' | 'programShortName' | 'timeRange'> => ({
+  mmdd: issueDate.slice(5).replace('-', ''),
+  programShortName: '직접 입력',
+  timeRange: '',
+});
+
 /** "0315 연구원증_자율주행.pdf" — 회차 정보만 넣고 학생 이름은 넣지 않는다 */
 export const researcherCardFileName = (
   group: Pick<ReservationGroup, 'mmdd' | 'programShortName' | 'timeRange'>,
