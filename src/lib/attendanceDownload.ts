@@ -10,6 +10,8 @@ import {
   buildSmsMessageFile,
 } from './attendanceExport';
 import { ReservationGroup } from './reservationUtils';
+import { researcherCardFileName } from './researcherCard';
+import type { ResearcherCardInput } from './researcherCardPdf';
 
 /**
  * 브라우저 다운로드 래퍼.
@@ -60,4 +62,23 @@ export const downloadAttendanceZip = async (
   const result = await buildAttendanceZip(groups, options);
   if (result.bytes) saveAs(new Blob([result.bytes], { type: 'application/zip' }), result.fileName);
   return result;
+};
+
+/**
+ * 주니어 연구원증 PDF 내려받기 (학생 한 명에 한 장).
+ * 글꼴(2MB)이 든 생성 모듈은 버튼을 누를 때만 불러온다. 파일 이름에는 회차 정보만 들어간다.
+ */
+export const downloadResearcherCards = async (
+  group: ReservationGroup,
+  input: ResearcherCardInput,
+  withTime = false,
+): Promise<string> => {
+  const [{ buildResearcherCardPdf }, { RESEARCHER_CARD_ASSETS }] = await Promise.all([
+    import('./researcherCardPdf'),
+    import('./researcherCardAssets'),
+  ]);
+  const data = buildResearcherCardPdf(input, RESEARCHER_CARD_ASSETS);
+  const fileName = researcherCardFileName(group, { withTime, withDesign: input.withDesign });
+  saveAs(new Blob([data], { type: 'application/pdf' }), fileName);
+  return fileName;
 };
