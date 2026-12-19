@@ -7,9 +7,9 @@ import {
   GoogleAuthProvider,
   onAuthStateChanged,
 } from 'firebase/auth';
-import { doc, getDoc } from 'firebase/firestore';
 import { toast } from 'sonner';
-import { auth, db } from '@/lib/firebase';
+import { auth } from '@/lib/firebase';
+import { isAdminEmail } from '@/lib/pinSecurity';
 
 /**
  * 팝업을 띄울 수 없는 환경(팝업 차단, 인앱 브라우저 등)에서 나오는 오류 코드.
@@ -26,6 +26,8 @@ interface AuthContextType {
   user: User | null;
   loading: boolean;
   isAuthorized: boolean;
+  /** 최고 관리자 계정인지 (비밀번호 정하기·초기화 화면을 보여 줄지 정하는 용도) */
+  isAdmin: boolean;
   signIn: () => Promise<void>;
   signOut: () => Promise<void>;
 }
@@ -36,10 +38,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
   const [isAuthorized, setIsAuthorized] = useState<boolean>(true);
+  const [isAdmin, setIsAdmin] = useState(false);
 
   useEffect(() => {
+    // 관리자 확인은 비동기라, 계정이 연달아 바뀌면 마지막 결과만 반영한다
+    let latest = 0;
     const unsubscribe = onAuthStateChanged(auth, async (currentUser) => {
+      const sequence = ++latest;
+      const admin = currentUser ? await isAdminEmail(currentUser.email).catch(() => false) : false;
+      if (sequence !== latest) return;
       setIsAuthorized(true);
+      setIsAdmin(admin);
       setUser(currentUser);
       setLoading(false);
     });
@@ -100,7 +109,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, loading, isAuthorized, signIn, signOut }}>
+    <AuthContext.Provider value={{ user, loading, isAuthorized, isAdmin, signIn, signOut }}>
       {children}
     </AuthContext.Provider>
   );
