@@ -11,7 +11,7 @@ import {
   parseIssueDate,
   parseNameLines,
 } from '@/lib/researcherCard';
-import type { ResearcherCardInput } from '@/lib/researcherCardPdf';
+import { researcherCardPageCount, type ResearcherCardInput } from '@/lib/researcherCardPdf';
 
 /**
  * 주니어 연구원증 만들기 창.
@@ -42,7 +42,8 @@ export default function ResearcherCardDialog({ group, busy, onClose, onSubmit }:
   );
   const [namesText, setNamesText] = useState(() => initial.names.join('\n'));
   const [issueDate, setIssueDate] = useState(() => group?.useDate || todayIsoDate());
-  const [withDesign, setWithDesign] = useState(false);
+  // 기본은 원본 인쇄용 PDF처럼 디자인 앞·뒷면까지 넣는다
+  const [withDesign, setWithDesign] = useState(true);
   const dialogRef = useModalA11y(true, busy ? undefined : onClose);
 
   const names = useMemo(() => parseNameLines(namesText), [namesText]);
@@ -99,8 +100,9 @@ export default function ResearcherCardDialog({ group, busy, onClose, onSubmit }:
 
         <div className="p-5 overflow-y-auto flex-1 space-y-5">
           <p className="text-xs font-medium text-brand-muted leading-relaxed">
-            미리 인쇄해 둔 카드에 <strong className="text-brand-dark">이름</strong>과{' '}
-            <strong className="text-brand-dark">발급일의 월·일</strong>만 찍는 PDF를 만듭니다. 학생 한 명에 한 장씩입니다.
+            학생 <strong className="text-brand-dark">이름</strong>과 <strong className="text-brand-dark">발급일의 월·일</strong>을 넣은
+            연구원증 PDF를 만듭니다. 원본 인쇄용 PDF처럼 학생마다 <strong className="text-brand-dark">앞면 → 뒷면</strong> 2쪽씩
+            이어집니다.
           </p>
 
           <div>
@@ -147,7 +149,7 @@ export default function ResearcherCardDialog({ group, busy, onClose, onSubmit }:
                 학생 이름 <span className="font-medium text-brand-muted">(한 줄에 한 명)</span>
               </label>
               <span className="text-2xs font-bold text-brand-blue shrink-0">
-                <span className="tnum">{names.length}</span>장
+                <span className="tnum">{names.length}</span>명
               </span>
             </div>
             <textarea
@@ -191,18 +193,27 @@ export default function ResearcherCardDialog({ group, busy, onClose, onSubmit }:
           >
             <p className="text-xs font-bold text-brand-dark flex items-center">
               <Layers className="w-4 h-4 mr-1.5" />
-              디자인 겹쳐 보기 (시험 인쇄용) {withDesign ? '켜짐' : '꺼짐'}
+              카드 디자인 겹쳐 넣기 (앞·뒷면) {withDesign ? '켜짐' : '꺼짐'}
             </p>
             <p className="text-2xs font-medium text-brand-muted mt-1 leading-relaxed">
               {withDesign
-                ? '카드 그림을 깔아 줍니다. 일반 종이에 뽑아 실제 카드와 겹쳐 위치를 확인하세요. 카드에는 이 파일로 찍지 마세요.'
-                : '글자만 있는 파일입니다. 인쇄된 카드에 바로 찍을 때 씁니다.'}
+                ? '원본 인쇄용 PDF와 같은 92 × 52mm(재단 여분 1mm 포함) 쪽에 디자인을 깔고, 학생마다 앞면 다음에 뒷면을 넣습니다.'
+                : '글자만 — 미리 인쇄해 재단한 카드(90 × 50mm)에 이름·월·일만 찍을 때 씁니다. 학생마다 1쪽입니다.'}
             </p>
           </button>
 
           <p className="text-2xs font-medium text-brand-muted leading-relaxed">
-            용지는 재단된 카드 크기(90 × 50mm), 배율은 <strong className="text-brand-dark">실제 크기(100%)</strong>로 인쇄하세요. 위치가
-            어긋나면 먼저 시험 인쇄로 확인해 주세요.
+            {withDesign ? (
+              <>
+                <strong className="text-brand-dark">양면 인쇄</strong>로 뽑고 90 × 50mm로 재단하세요. 인쇄소에 맡길 때는 원본
+                인쇄용 PDF와 같은 형식이라 그대로 보내면 됩니다.
+              </>
+            ) : (
+              <>
+                용지는 재단된 카드 크기(90 × 50mm), 배율은 <strong className="text-brand-dark">실제 크기(100%)</strong>로
+                인쇄하세요. 위치가 어긋나면 디자인을 켠 파일을 일반 종이에 뽑아 카드와 겹쳐 확인해 주세요.
+              </>
+            )}
           </p>
         </div>
 
@@ -223,7 +234,7 @@ export default function ResearcherCardDialog({ group, busy, onClose, onSubmit }:
           >
             <FileDown className="w-4 h-4" />
             <span>
-              PDF 내려받기 (<span className="tnum">{names.length}</span>장)
+              PDF 내려받기 (<span className="tnum">{researcherCardPageCount({ names, withDesign })}</span>쪽)
             </span>
           </button>
         </div>

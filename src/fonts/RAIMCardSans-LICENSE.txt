@@ -1,7 +1,8 @@
-RAIMCardSans-Bold.ttf — 주니어 연구원증 PDF에 이름·발급일을 찍는 글꼴
+RAIMCardSans-750.ttf — 주니어 연구원증 PDF에 이름·발급일을 찍는 글꼴
 
-Pretendard 1.3.9 Bold(https://github.com/orioncactus/pretendard)에서 한글 음절 11,172자와
-기본 라틴 문자만 남긴 서브셋입니다. Pretendard는 OFL의 예약 글꼴 이름(Reserved Font Name)이므로
+Pretendard Variable 1.3.9(https://github.com/orioncactus/pretendard)를 굵기 750으로 고정하고
+(연구원증 디자인의 '2027.'과 같은 굵기) 겹친 윤곽선을 합친 뒤, 한글 음절 11,172자와 기본 라틴 문자만 남긴
+서브셋입니다. Pretendard는 OFL의 예약 글꼴 이름(Reserved Font Name)이므로
 수정본인 이 파일은 'RAIM Card Sans'로 이름을 바꿨습니다. 원본 저작권과 라이선스는 아래와 같습니다.
 
 ----------------------------------------------------------------------
