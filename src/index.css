@@ -191,3 +191,9 @@ input, textarea {
 .animate-shimmer {
   animation: shimmer 3s infinite linear;
 }
+
+/* Gemini 분석(App Check)이 불러오는 reCAPTCHA 배지가 아래 탭 막대를 가리지 않게 숨긴다.
+   대신 대시보드 인사이트 카드에 reCAPTCHA 안내 문구(개인정보처리방침·약관 링크)를 보여 준다. */
+.grecaptcha-badge {
+  visibility: hidden !important;
+}

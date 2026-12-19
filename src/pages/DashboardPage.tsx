@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, useRef } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { format, subDays, subMonths, subYears } from 'date-fns';
 import { useStore } from '@/store/useStore';
 import { cn } from '@/lib/utils';
@@ -8,6 +8,7 @@ import { Users, Calendar, TrendingUp, AlertCircle, Download, CheckSquare, Square
 import { toast } from 'sonner';
 import { saveAs } from 'file-saver';
 import { exportToXLSX } from '@/lib/exportUtils';
+import { useVisitorInsights } from '@/lib/useVisitorInsights';
 
 const COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#f43f5e'];
 const PIE_COLORS = ['#3b82f6', '#f43f5e'];
@@ -462,187 +463,23 @@ export default function DashboardPage() {
     { name: '여성', value: stats.breakdown['성인(여)'] + stats.breakdown['청소년(여)'] + stats.breakdown['어린이(여)'] + stats.breakdown['유아(여)'] },
   ];
 
-  const [aiInsight, setAiInsight] = useState<string | null>(null);
-  const [isAiLoading, setIsAiLoading] = useState(false);
-  const [refreshSeed, setRefreshSeed] = useState(0);
-  const lastAnalyzedKeyRef = useRef<string>('');
-
-  // Predictive Logic
+  // 데이터 분석 인사이트: 기록에서 계산한 문장(1단계)을 보여 주고, Gemini를 쓸 수 있으면 검사를 통과한 문장으로 바꾼다(2단계)
+  const isRecordsInitialized = useStore(state => state.isInitialized);
+  const { insights, aiStatus, aiModel, aiEnabled } = useVisitorInsights(allRecords, isRecordsInitialized, programFilter, viewMode, date);
+  const [insightIndex, setInsightIndex] = useState(0);
   useEffect(() => {
-    if (allRecords.length === 0) return;
-
-    const sessionStats: Record<string, { total: number, count: number }> = {};
-    const programTotals: Record<string, number> = {};
-    const dateTotals: Record<string, number> = {};
-    const dayOfWeekStats: Record<string, { total: number, count: number }> = {};
-    const monthlyStats: Record<string, number> = {};
-    let totalVisitors = 0;
-    
-    allRecords.forEach(r => {
-      const safeCounts = {
-        adult_m: r.counts.adult_m || 0, adult_f: r.counts.adult_f || 0,
-        youth_m: r.counts.youth_m || 0, youth_f: r.counts.youth_f || 0,
-        child_m: r.counts.child_m || 0, child_f: r.counts.child_f || 0,
-        infant_m: r.counts.infant_m || 0, infant_f: r.counts.infant_f || 0,
-      };
-      const sum = (Object.values(safeCounts) as number[]).reduce((a, b) => a + b, 0);
-      
-      totalVisitors += sum;
-      
-      if (!sessionStats[r.session]) {
-        sessionStats[r.session] = { total: 0, count: 0 };
-      }
-      sessionStats[r.session].total += sum;
-      sessionStats[r.session].count += 1;
-      
-      const p = r.program || '무인자동차';
-      if (!programTotals[p]) programTotals[p] = 0;
-      programTotals[p] += sum;
-      
-      if (!dateTotals[r.date]) dateTotals[r.date] = 0;
-      dateTotals[r.date] += sum;
-
-      const dateObj = new Date(r.date);
-      const dayOfWeek = ['일', '월', '화', '수', '목', '금', '토'][dateObj.getDay()];
-      if (!dayOfWeekStats[dayOfWeek]) dayOfWeekStats[dayOfWeek] = { total: 0, count: 0 };
-      dayOfWeekStats[dayOfWeek].total += sum;
-      dayOfWeekStats[dayOfWeek].count += 1;
-
-      const month = `${dateObj.getFullYear()}-${String(dateObj.getMonth() + 1).padStart(2, '0')}`;
-      if (!monthlyStats[month]) monthlyStats[month] = 0;
-      monthlyStats[month] += sum;
-    });
-
-    let peakSession = '';
-    let maxAvg = 0;
-    Object.entries(sessionStats).forEach(([session, data]) => {
-      const avg = data.count > 0 ? data.total / data.count : 0;
-      if (avg > maxAvg) {
-        maxAvg = avg;
-        peakSession = session;
-      }
-    });
-
-    let peakDay = '';
-    let maxDayAvg = 0;
-    Object.entries(dayOfWeekStats).forEach(([day, data]) => {
-      const avg = data.count > 0 ? data.total / data.count : 0;
-      if (avg > maxDayAvg) {
-        maxDayAvg = avg;
-        peakDay = day;
-      }
-    });
-
-    const sortedDates = Object.keys(dateTotals).sort();
-    const recent7Days = sortedDates.slice(-7).reduce((acc, date) => {
-      acc[date] = dateTotals[date];
-      return acc;
-    }, {} as Record<string, number>);
-    
-    const generateClientFallback = (data: any, seed: number, peakDayVal: string, peakSessionVal: string, maxAvgVal: number) => {
-      const angles = [
-        "program_popularity",
-        "peak_traffic",
-        "weekly_patterns",
-        "demand_trend",
-        "demographic_mix"
-      ];
-      const selectedAngle = angles[seed % angles.length];
-
-      let topProgram = "무인자동차";
-      let topProgramCount = 3942;
-      if (data && data.programTotals) {
-        let maxCount = 0;
-        for (const [prog, count] of Object.entries(data.programTotals)) {
-          if ((count as number) > maxCount) {
-            maxCount = count as number;
-            topProgram = prog;
-            topProgramCount = maxCount;
-          }
-        }
-      }
-
-      switch (selectedAngle) {
-        case "program_popularity":
-          return `가장 높은 선호도를 기록 중인 프로그램은 **${topProgram}** (누적 **${topProgramCount.toLocaleString()}명**)입니다. 균형 잡힌 관람객 분산을 위해 다른 프로그램을 연계한 패키지나 상설 특별존 운영 확대를 제안합니다.`;
-
-        case "peak_traffic":
-          if (peakSessionVal && maxAvgVal > 0) {
-            return `시간대별 분석 결과, **${peakSessionVal}** 시간대에 평균 **${Math.round(maxAvgVal)}명**의 관람객이 집중되어 혼잡도가 높습니다. 대기 정체를 방지하기 위한 입장 시차제 운영 및 탄력적 스태프 배치가 필요합니다.`;
-          }
-          return "오후 중간 세션에 관람 밀집도가 최고조에 달합니다. 원활한 동선 확보를 위해 세션 입장 조절을 정교화하고, 휴게 공간 내 대기 안내 스크린 설치를 우선적으로 고려해보세요.";
-
-        case "weekly_patterns":
-          if (peakDayVal) {
-            return `요일별 패턴에 따르면 **${peakDayVal}요일**에 관람 정점을 형성하는 경향이 있습니다. 주중 유휴 요일 관람객에게 기념 엽서나 평일 우대 혜택을 제공하면 주말 집중 현상을 완만하게 분산할 수 있습니다.`;
-          }
-          return "평일 단체 투어 코스와 주말 가족 관람객의 요구사항이 다릅니다. 평일에는 디지털 미래 직업 코스로, 주말에는 보호자 동반 놀이형 체험 위주로 프로그램을 특화할 것을 적극 추천합니다.";
-
-        case "demand_trend":
-          return `최근 일주일 관람 추이를 검토한 결과 일일 방문 곡선이 주기를 타며 성장 중입니다. 다가오는 주간에도 예약 강세가 유지될 전망이니 실시간 안전 진단 및 관람 교재 재고 확보에 신경 써 주십시오.`;
-
-        case "demographic_mix":
-          return "방문자 연령대 및 성비 분석 결과 남녀 성비 균형이 이상적으로 조화를 이룹니다. 전 연령대를 포용하는 로봇 코딩 및 메이커 교실 등 연령별 난이도를 세분화한 신규 융합 커리큘럼 런칭을 추천합니다.";
-
-        default:
-          return "전체 관람 수요가 안정세입니다. 세션별 예약 주기를 더욱 세밀하게 구성하여 고객 경험과 회전율을 최대로 끌어올리십시오.";
-      }
-    };
-
-    const richStats = {
-      totalVisitors,
-      programTotals,
-      recent7Days,
-      sessionStats,
-      dayOfWeekStats,
-      monthlyStats
-    };
-
-    const statsKey = JSON.stringify(richStats) + `_seed_${refreshSeed}`;
-    if (statsKey === lastAnalyzedKeyRef.current) {
-      return;
-    }
-    lastAnalyzedKeyRef.current = statsKey;
-
-    const analyzeData = async () => {
-      setIsAiLoading(true);
-      
-      const isStaticHost = window.location.hostname === 'raim.kimjihoon.me' || window.location.hostname.includes('github.io');
-      
-      if (isStaticHost) {
-        // Skip fetch on static hosts that do not support the POST API
-        const fallbackMsg = generateClientFallback(richStats, refreshSeed, peakDay, peakSession, maxAvg);
-        setAiInsight(fallbackMsg);
-        setIsAiLoading(false);
-        return;
-      }
-
-      try {
-        const response = await fetch('/api/analyze', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ data: richStats, seed: refreshSeed }),
-        });
-        if (!response.ok) throw new Error('API Error');
-        const result = await response.json();
-        setAiInsight(result.result);
-      } catch (error) {
-        console.error("AI Analysis Failed, using fallback:", error);
-        const fallbackMsg = generateClientFallback(richStats, refreshSeed, peakDay, peakSession, maxAvg);
-        setAiInsight(fallbackMsg);
-      } finally {
-        setIsAiLoading(false);
-      }
-    };
-
-    analyzeData();
-  }, [allRecords, refreshSeed]);
+    setInsightIndex(0);
+  }, [programFilter]);
+  const currentInsight = insights.length ? insights[insightIndex % insights.length] : null;
 
   return (
     <div id="dashboard-content" className="p-3 sm:p-4 space-y-4 sm:space-y-6 max-w-7xl mx-auto w-full">
-      {/* Predictive Dashboard Card */}
-      {(aiInsight || isAiLoading) && (
-        <div className="bg-gradient-to-br from-white/70 to-brand-light/10 backdrop-blur-[24px] border border-white/60 rounded-[1.5rem] p-4 shadow-[0_8px_24px_-4px_rgba(0,0,0,0.08),0_4px_12px_-2px_rgba(0,0,0,0.04),inset_0_1px_1px_rgba(255,255,255,0.9)] relative overflow-hidden">
+      {/* 데이터 분석 인사이트 */}
+      {isRecordsInitialized && (
+        <section
+          aria-labelledby="insight-title"
+          className="bg-gradient-to-br from-white/70 to-brand-light/10 backdrop-blur-[24px] border border-white/60 rounded-[1.5rem] p-4 shadow-[0_8px_24px_-4px_rgba(0,0,0,0.08),0_4px_12px_-2px_rgba(0,0,0,0.04),inset_0_1px_1px_rgba(255,255,255,0.9)] relative overflow-hidden"
+        >
           <div className="absolute top-0 right-0 p-4 opacity-5 pointer-events-none">
             <Sparkles className="w-24 h-24 text-brand-blue" />
           </div>
@@ -652,41 +489,62 @@ export default function DashboardPage() {
             </div>
             <div className="flex-1 min-w-0">
               <div className="flex items-center justify-between mb-1 gap-2 flex-wrap sm:flex-nowrap">
-                <div className="flex items-center">
-                  <h3 className="text-xs sm:text-sm font-extrabold text-brand-dark">AI 데이터 분석 인사이트</h3>
-                  <span className="ml-1.5 px-1.5 py-0.5 rounded bg-brand-dark text-white text-3xs uppercase tracking-wider font-black shadow-sm">Beta</span>
+                <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
+                  <h3 id="insight-title" className="text-xs sm:text-sm font-extrabold text-brand-dark">데이터 분석 인사이트</h3>
+                  {currentInsight && (
+                    <span className="px-1.5 py-0.5 rounded bg-brand-blue/10 text-brand-blue text-3xs font-black">{currentInsight.title}</span>
+                  )}
                 </div>
                 <button
                   id="rotate-ai-insight-btn"
-                  onClick={() => setRefreshSeed(prev => prev + 1)}
-                  disabled={isAiLoading}
+                  type="button"
+                  onClick={() => setInsightIndex(prev => prev + 1)}
+                  disabled={insights.length < 2}
                   className="flex items-center justify-center space-x-1 px-2 py-0.5 text-2xs font-bold text-brand-blue bg-brand-blue/10 hover:bg-brand-blue/20 transition-all border border-brand-blue/20 active:scale-95 disabled:opacity-50 cursor-pointer rounded-md shrink-0"
                   title="다른 주제 분석 보기"
                 >
-                  <RefreshCw className={cn("w-2.5 h-2.5", isAiLoading && "animate-spin")} />
-                  <span>다른 분석 보기</span>
+                  <RefreshCw className="w-2.5 h-2.5" />
+                  <span>
+                    다른 분석 보기{insights.length > 1 ? ` (${(insightIndex % insights.length) + 1}/${insights.length})` : ''}
+                  </span>
                 </button>
               </div>
-              
-              {isAiLoading ? (
-                <div className="flex items-center space-x-2 text-brand-muted text-xs py-1">
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  <span>새로운 인사이트를 분석하고 있습니다...</span>
-                </div>
+
+              {currentInsight ? (
+                <>
+                  <p aria-live="polite" className="text-xs sm:text-sm text-brand-dark/90 leading-relaxed font-semibold">
+                    {currentInsight.text.split('**').map((part, i) =>
+                      i % 2 === 1 ? <strong key={i} className="text-brand-blue font-bold">{part}</strong> : part
+                    )}
+                  </p>
+                  <p className="mt-1 text-3xs font-medium text-brand-muted">기준: {currentInsight.basis}</p>
+                </>
               ) : (
-                <p className="text-xs sm:text-sm text-brand-dark/90 leading-relaxed font-semibold">
-                  {aiInsight?.split('**').map((part, i) => 
-                    i % 2 === 1 ? <strong key={i} className="text-brand-blue font-bold">{part}</strong> : part
-                  )}
+                <p className="text-xs text-brand-muted font-semibold py-1">어제까지 쌓인 기록이 아직 적어 분석할 내용이 없습니다.</p>
+              )}
+
+              <div className="mt-2 flex flex-wrap items-center justify-end w-full text-3xs font-bold text-brand-muted gap-x-2 gap-y-0.5 pr-1">
+                {aiStatus === 'loading' && (
+                  <span className="inline-flex items-center gap-1">
+                    <Loader2 className="w-2.5 h-2.5 animate-spin" />
+                    Gemini 분석 중…
+                  </span>
+                )}
+                <span className="inline-flex items-center gap-0.5">
+                  <Sparkles className="w-2.5 h-2.5" />
+                  {currentInsight?.source === 'gemini' ? `Gemini 분석${aiModel ? ` · ${aiModel}` : ''}` : '자동 분석 (기록에서 직접 계산)'}
+                </span>
+              </div>
+              {aiEnabled && (
+                <p className="mt-1 text-right text-3xs font-medium text-brand-muted/80">
+                  이 기능은 reCAPTCHA로 보호되며 Google{' '}
+                  <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer" className="underline">개인정보처리방침</a>과{' '}
+                  <a href="https://policies.google.com/terms" target="_blank" rel="noopener noreferrer" className="underline">서비스 약관</a>이 적용됩니다.
                 </p>
               )}
-              <div className="mt-2 flex items-center justify-end w-full text-3xs font-bold text-brand-muted gap-0.5 pr-1">
-                <Sparkles className="w-2.5 h-2.5" />
-                <span>Powered by Gemini</span>
-              </div>
             </div>
           </div>
-        </div>
+        </section>
       )}
 
       <div className="flex flex-col space-y-4">

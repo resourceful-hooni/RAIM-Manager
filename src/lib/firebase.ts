@@ -27,3 +27,5 @@ try {
 
 export const db = firestoreDb;
 export const auth = getAuth(app);
+/** Gemini(Firebase AI Logic)·App Check처럼 필요할 때만 불러오는 서비스가 쓴다 */
+export const firebaseApp = app;
