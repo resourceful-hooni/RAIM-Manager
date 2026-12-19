@@ -39,7 +39,7 @@ import {
   downloadSmsCsv,
   downloadSmsMessageTxt,
 } from '@/lib/attendanceDownload';
-import { collectStudentNames, isResearcherCardProgram } from '@/lib/researcherCard';
+import { collectStudentNames, isResearcherCardProgram, manualCardSource } from '@/lib/researcherCard';
 import type { ResearcherCardInput } from '@/lib/researcherCardPdf';
 import ResearcherCardDialog from '@/components/ResearcherCardDialog';
 import { collectDroppedFiles, expandToWorkbooks } from '@/lib/fileDropUtils';
@@ -96,6 +96,8 @@ export default function AttendancePage() {
   const [isDragging, setIsDragging] = useState(false);
   /** 연구원증 만들기 창을 연 회차 (옵션이 바뀌어도 최신 명단을 쓰도록 id로 기억한다) */
   const [cardGroupId, setCardGroupId] = useState<string | null>(null);
+  /** 예약 파일 없이 연구원증을 직접 만드는 창 */
+  const [isManualCardOpen, setIsManualCardOpen] = useState(false);
   /** 크롬 확장 연결 상태 (확인 전에는 null) */
   const [extensionStatus, setExtensionStatus] = useState<ExtensionStatus | null>(null);
 
@@ -357,17 +359,26 @@ export default function AttendancePage() {
     }
   };
 
-  /** 자율주행 회차의 주니어 연구원증 PDF (안내에는 장수만 보여 준다) */
-  const handleDownloadCards = async (group: ReservationGroup, input: ResearcherCardInput) => {
+  const closeCardDialog = () => {
+    setCardGroupId(null);
+    setIsManualCardOpen(false);
+  };
+
+  /** 주니어 연구원증 PDF — 자율주행 회차(group) 또는 직접 만들기(null). 안내에는 장수만 보여 준다 */
+  const handleDownloadCards = async (group: ReservationGroup | null, input: ResearcherCardInput) => {
     try {
       setIsProcessing(true);
-      await downloadResearcherCards(group, input, needsTime(group));
+      if (group) {
+        await downloadResearcherCards(group, input, needsTime(group));
+      } else {
+        await downloadResearcherCards(manualCardSource(input.issueDate), input);
+      }
       toast.success(
         input.withDesign
           ? `시험 인쇄용 연구원증을 내려받았습니다. (${input.names.length}장)`
           : `연구원증을 내려받았습니다. (${input.names.length}장)`,
       );
-      setCardGroupId(null);
+      closeCardDialog();
     } catch {
       toast.error('연구원증을 만드는 중 오류가 발생했습니다.');
     } finally {
@@ -511,6 +522,29 @@ export default function AttendancePage() {
             페이지를 벗어나거나 초기화하면 사라집니다.
           </span>
         </div>
+      </div>
+
+      {/* 연구원증 직접 만들기 (예약 파일 없이도 늘 보인다) */}
+      <div className={cn(CARD, 'flex flex-col sm:flex-row sm:items-center gap-4')}>
+        <div className="flex-1 min-w-0">
+          <h3 className={CARD_HEADING}>
+            <IdCard className="w-5 h-5 mr-2 text-sky-700" />
+            주니어 연구원증 직접 만들기
+          </h3>
+          <p className="text-xs font-medium text-brand-muted leading-relaxed">
+            예약 파일 없이 학생 이름을 적어 자율주행 <strong>주니어 연구원증</strong>에 찍을 PDF를 만듭니다. 현장에서 추가된 학생이나
+            시험 인쇄에 쓰세요. 자율주행 회차 예약을 올리면 그 회차 카드에서 이름이 미리 채워진 채로 만들 수도 있습니다.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setIsManualCardOpen(true)}
+          disabled={isProcessing}
+          className={cn(ACTION_BUTTON, 'sm:w-48 shrink-0 px-4 bg-sky-700 hover:bg-sky-800 border border-sky-800/40 text-white shadow-md')}
+        >
+          <IdCard className="w-4 h-4" />
+          <span>연구원증 만들기</span>
+        </button>
       </div>
 
       {groups.length > 0 && (
@@ -852,11 +886,11 @@ export default function AttendancePage() {
 
       {totalEntries > 0 && <div className="pb-10" />}
 
-      {cardGroup && (
+      {(cardGroup || isManualCardOpen) && (
         <ResearcherCardDialog
           group={cardGroup}
           busy={isProcessing}
-          onClose={() => setCardGroupId(null)}
+          onClose={closeCardDialog}
           onSubmit={(input) => handleDownloadCards(cardGroup, input)}
         />
       )}
