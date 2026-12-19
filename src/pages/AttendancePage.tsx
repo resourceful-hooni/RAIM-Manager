@@ -375,8 +375,8 @@ export default function AttendancePage() {
       }
       toast.success(
         input.withDesign
-          ? `시험 인쇄용 연구원증을 내려받았습니다. (${input.names.length}장)`
-          : `연구원증을 내려받았습니다. (${input.names.length}장)`,
+          ? `연구원증을 내려받았습니다. (${input.names.length}명 · 앞뒤 ${input.names.length * 2}쪽)`
+          : `글자만 있는 연구원증을 내려받았습니다. (${input.names.length}장)`,
       );
       closeCardDialog();
     } catch {
@@ -532,8 +532,8 @@ export default function AttendancePage() {
             주니어 연구원증 직접 만들기
           </h3>
           <p className="text-xs font-medium text-brand-muted leading-relaxed">
-            예약 파일 없이 학생 이름을 적어 자율주행 <strong>주니어 연구원증</strong>에 찍을 PDF를 만듭니다. 현장에서 추가된 학생이나
-            시험 인쇄에 쓰세요. 자율주행 회차 예약을 올리면 그 회차 카드에서 이름이 미리 채워진 채로 만들 수도 있습니다.
+            예약 파일 없이 학생 이름을 적어 자율주행 <strong>주니어 연구원증</strong> PDF(학생마다 앞·뒷면)를 만듭니다. 현장에서
+            추가된 학생에게 쓰세요. 자율주행 회차 예약을 올리면 그 회차 카드에서 이름이 미리 채워진 채로 만들 수도 있습니다.
           </p>
         </div>
         <button
