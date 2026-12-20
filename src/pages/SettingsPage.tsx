@@ -11,6 +11,14 @@ import { toast } from 'sonner';
 
 const UPDATE_HISTORY = [
   {
+    version: '2.4.3',
+    notes: [
+      '보안 비밀번호를 새로 정하거나 바꿀 때 두 번 입력해 같을 때만 저장 — 가려진 칸에서 오타가 나거나 브라우저에 저장된 예전 번호가 자동으로 채워져, 정한 사람은 모르는 번호로 저장되던 문제 수정',
+      '비밀번호가 바뀌면 그 기기에서 예전 번호로 틀린 횟수·잠금을 지움',
+      '비밀번호 화면 아래에 앱 버전을 표시 — 번호가 맞는데도 틀렸다고 나오면 최신 버전인지 확인',
+    ]
+  },
+  {
     version: '2.4.2',
     notes: [
       'Gemini 분석 속도 개선 — 숫자를 문장으로 옮기는 일에 맞게 생각(thinking) 수준을 낮춤 (첫 분석이 50초 넘게 걸리던 문제)',
@@ -250,6 +258,8 @@ export default function SettingsPage() {
   const [exportMonth, setExportMonth] = useState(format(new Date(), 'yyyy-MM'));
   const [isImporting, setIsImporting] = useState(false);
   const [newPin, setNewPin] = useState('');
+  // 가려진 칸이라 오타가 나도 알 수 없으므로 두 번 입력받는다
+  const [newPinConfirm, setNewPinConfirm] = useState('');
   const [isPinEditing, setIsPinEditing] = useState(false);
   const [isPinSaving, setIsPinSaving] = useState(false);
   // 보고서 '작성자:' 칸에 넣을 이름. 이 기기에만 저장한다
@@ -276,12 +286,17 @@ export default function SettingsPage() {
       toast.error(valResult.error || '취약한 비밀번호 형식이거나 지원되지 않습니다.');
       return;
     }
+    if (newPinConfirm !== newPin) {
+      toast.error('두 번 입력한 비밀번호가 다릅니다. 다시 확인해 주세요.');
+      return;
+    }
 
     setIsPinSaving(true);
     try {
       await updateAppPin(newPin);
       setIsPinEditing(false);
       setNewPin('');
+      setNewPinConfirm('');
       toast.success('보안 비밀번호가 변경되었습니다. 다른 기기에서는 새 비밀번호로 다시 들어와야 합니다.');
     } catch {
       toast.error('비밀번호를 저장하지 못했습니다. 네트워크 연결을 확인한 뒤 다시 시도해 주세요.');
@@ -613,11 +628,15 @@ export default function SettingsPage() {
           ) : (
             <div className="py-3">
               <label htmlFor="settings-new-pin" className={ROW_TITLE}>새 비밀번호</label>
-              <span className={ROW_SUB}>6자리 또는 8자리 숫자만</span>
+              <span className={ROW_SUB}>6자리 또는 8자리 숫자만 · 확인을 위해 두 번 입력합니다</span>
               <div className="mt-2 flex items-center gap-2">
                 <input
                   id="settings-new-pin"
                   type="password"
+                  inputMode="numeric"
+                  pattern="[0-9]*"
+                  // 브라우저에 저장된 예전 번호가 채워지면 새 번호 앞에 붙어 다른 번호로 저장된다
+                  autoComplete="new-password"
                   maxLength={8}
                   value={newPin}
                   onChange={(e) => setNewPin(e.target.value.replace(/[^0-9]/g, ''))}
@@ -625,10 +644,27 @@ export default function SettingsPage() {
                   className={cn(FIELD_BASE, 'tracking-widest')}
                   autoFocus
                 />
+              </div>
+              <label htmlFor="settings-new-pin-confirm" className="sr-only">새 비밀번호 확인 (한 번 더 입력)</label>
+              <div className="mt-2 flex items-center gap-2">
+                <input
+                  id="settings-new-pin-confirm"
+                  type="password"
+                  inputMode="numeric"
+                  pattern="[0-9]*"
+                  autoComplete="new-password"
+                  maxLength={8}
+                  value={newPinConfirm}
+                  onChange={(e) => setNewPinConfirm(e.target.value.replace(/[^0-9]/g, ''))}
+                  placeholder="한 번 더 입력"
+                  aria-invalid={newPinConfirm.length >= newPin.length && newPinConfirm.length > 0 && newPinConfirm !== newPin}
+                  className={cn(FIELD_BASE, 'tracking-widest')}
+                />
                 <button
                   onClick={() => {
                     setIsPinEditing(false);
                     setNewPin('');
+                    setNewPinConfirm('');
                   }}
                   className="shrink-0 rounded-xl border border-white/60 bg-white/60 px-3 py-2 text-xs font-bold text-brand-muted transition-all hover:bg-white/80 hover:text-brand-dark active:scale-95"
                 >
@@ -636,13 +672,16 @@ export default function SettingsPage() {
                 </button>
                 <button
                   onClick={handleUpdatePin}
-                  disabled={isPinSaving || (newPin.length !== 6 && newPin.length !== 8)}
+                  disabled={isPinSaving || (newPin.length !== 6 && newPin.length !== 8) || newPinConfirm !== newPin}
                   className={cn(BTN, BTN_DARK, 'px-3 disabled:cursor-not-allowed disabled:bg-brand-dark disabled:opacity-50')}
                 >
                   <Check className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>{isPinSaving ? '저장 중…' : '저장'}</span>
                 </button>
               </div>
+              {newPinConfirm.length >= newPin.length && newPinConfirm.length > 0 && newPinConfirm !== newPin && (
+                <p role="alert" className="mt-2 text-xs font-bold text-rose-600">두 번 입력한 번호가 다릅니다.</p>
+              )}
             </div>
           )}
         </section>

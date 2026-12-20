@@ -8,6 +8,8 @@ import { useAuth } from './AuthProvider';
 import { useStore, useFirestoreSync, ProgramType } from '@/store/useStore';
 import UserManual from './UserManual';
 import { useModalA11y } from '@/lib/useModalA11y';
+// 비밀번호 화면 아래에 버전을 보여 준다 (예전 버전 화면이 남아 있는 기기를 알아보는 용도)
+import { version as APP_VERSION } from '../../package.json';
 
 /**
  * 헤더 마크는 선택한 체험관에 맞춰 바뀐다. 체험관 선택 화면과 같은 아이콘을 써서
@@ -64,6 +66,9 @@ export default function Layout() {
   });
 
   const [pinInput, setPinInput] = useState('');
+  // 새 PIN을 정할 때는 두 번 입력받는다. 가려진 칸이라 오타가 나도 정하는 사람은 알 수 없고,
+  // 정한 기기는 바로 통과하므로 다른 기기에서야 '틀렸다'고 나온다.
+  const [pinConfirmInput, setPinConfirmInput] = useState('');
   // 이 창에서 확인한 PIN이 지금 저장된 PIN과 같을 때만 통과한다 (관리자가 PIN을 바꾸면 모든 기기에서 다시 묻는다)
   const isPinVerified = pinRecord !== null && pinVerifiedSalt === pinRecord.salt;
   // PIN 확인·저장은 해시 계산 때문에 잠깐 걸린다
@@ -98,6 +103,17 @@ export default function Layout() {
     const interval = setInterval(checkLock, 1000);
     return () => clearInterval(interval);
   }, [lockedUntil]);
+
+  // PIN이 바뀌면(솔트가 달라지면) 예전 번호로 틀린 횟수·잠금은 새 번호와 관계가 없으므로 지운다
+  const currentPinSalt = pinRecord?.salt;
+  useEffect(() => {
+    if (!currentPinSalt || localStorage.getItem('pin_failed_salt') === currentPinSalt) return;
+    localStorage.setItem('pin_failed_salt', currentPinSalt);
+    localStorage.setItem('pin_failed_attempts', '0');
+    localStorage.removeItem('pin_locked_until');
+    setFailedAttempts(0);
+    setLockedUntil(0);
+  }, [currentPinSalt]);
 
   const getLockDuration = (attempts: number) => {
     if (attempts < 5) return 0;
@@ -208,6 +224,10 @@ export default function Layout() {
       toast.error(valResult.error || '취약한 비밀번호 또는 잘못된 형식입니다.');
       return;
     }
+    if (pinConfirmInput !== pinInput) {
+      toast.error('두 번 입력한 비밀번호가 다릅니다. 다시 확인해 주세요.');
+      return;
+    }
 
     const isFirstPin = !pinRecord;
     setIsPinBusy(true);
@@ -215,6 +235,7 @@ export default function Layout() {
       await updateAppPin(pinInput);
       setIsPinResetMode(false);
       setPinInput('');
+      setPinConfirmInput('');
       setPinError(false);
       setFailedAttempts(0);
       localStorage.setItem('pin_failed_attempts', '0');
@@ -315,7 +336,9 @@ export default function Layout() {
     const isSettingPin = pinGateMode === 'setup' || (pinGateMode === 'verify' && isPinResetMode);
     const showPinForm = pinGateMode === 'setup' || pinGateMode === 'verify';
     const isLocked = remainingLockTime > 0 && !isSettingPin;
-    const isButtonDisabled = isPinBusy || isLocked || (pinInput.length !== 6 && pinInput.length !== 8);
+    const isPinConfirmMismatch = isSettingPin && pinConfirmInput.length > 0 && pinConfirmInput.length >= pinInput.length && pinConfirmInput !== pinInput;
+    const isButtonDisabled =
+      isPinBusy || isLocked || (pinInput.length !== 6 && pinInput.length !== 8) || (isSettingPin && pinConfirmInput !== pinInput);
     const gateTitle =
       pinGateMode === 'setup'
         ? '보안 비밀번호 정하기'
@@ -386,7 +409,8 @@ export default function Layout() {
                     type="password"
                     inputMode="numeric"
                     pattern="[0-9]*"
-                    autoComplete="one-time-code"
+                    // 새 번호를 정할 때 브라우저에 저장된 예전 번호가 채워지지 않게 한다
+                    autoComplete={isSettingPin ? 'new-password' : 'one-time-code'}
                     maxLength={8}
                     value={pinInput}
                     onChange={(e) => {
@@ -404,10 +428,35 @@ export default function Layout() {
                     )}
                     autoFocus
                   />
+                  {isSettingPin && (
+                    <>
+                      <label htmlFor="app-pin-confirm" className="sr-only">새 보안 비밀번호 확인 (한 번 더 입력)</label>
+                      <input
+                        id="app-pin-confirm"
+                        type="password"
+                        inputMode="numeric"
+                        pattern="[0-9]*"
+                        autoComplete="new-password"
+                        maxLength={8}
+                        value={pinConfirmInput}
+                        onChange={(e) => setPinConfirmInput(e.target.value.replace(/[^0-9]/g, ''))}
+                        placeholder="한 번 더 입력"
+                        aria-invalid={isPinConfirmMismatch}
+                        aria-describedby={isPinConfirmMismatch ? 'app-pin-confirm-error' : undefined}
+                        className={cn(
+                          "w-full text-center text-2xl tracking-widest tnum bg-white/50 backdrop-blur-sm border border-white/60 rounded-xl px-4 py-4 font-bold text-brand-dark shadow-inner transition-all",
+                          isPinConfirmMismatch ? "border-rose-400 bg-rose-50/50 text-rose-600" : " "
+                        )}
+                      />
+                    </>
+                  )}
                 </>
               )}
               {pinError && !isSettingPin && remainingLockTime === 0 && (
                 <p id="app-pin-error" role="alert" className="text-rose-600 text-xs font-bold animate-bounce">비밀번호가 일치하지 않습니다.</p>
+              )}
+              {isPinConfirmMismatch && (
+                <p id="app-pin-confirm-error" role="alert" className="text-rose-600 text-xs font-bold">두 번 입력한 번호가 다릅니다.</p>
               )}
               <button
                 type="submit"
@@ -425,6 +474,7 @@ export default function Layout() {
                 onClick={() => {
                   setIsPinResetMode(!isPinResetMode);
                   setPinInput('');
+                  setPinConfirmInput('');
                   setPinError(false);
                 }}
                 className="inline-flex items-center justify-center px-2.5 py-1.5 rounded-xl text-xs text-brand-blue font-bold hover:text-brand-dark hover:bg-white/50 transition-colors"
@@ -436,6 +486,7 @@ export default function Layout() {
               다른 계정으로 로그인
             </button>
           </div>
+          <p className="mt-4 text-3xs font-bold text-brand-muted/80 tnum">v{APP_VERSION}</p>
         </div>
       </div>
     );
