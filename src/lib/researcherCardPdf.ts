@@ -4,9 +4,9 @@ import { RESEARCHER_CARD_LAYOUT as LAYOUT, layoutDigitsBeforeDot, parseIssueDate
 /**
  * 주니어 연구원증 PDF 생성 (학생 이름·발급일 월·일을 넣는다).
  *
- * - 디자인 포함(기본): 원본 인쇄용 PDF(주니어_연구원증_인쇄용.pdf)와 같은 형식이다.
- *   작업 크기(92 × 52mm, 재단 여분 포함) 페이지에 학생마다 앞면(이름·월·일) → 뒷면 순으로 2쪽씩 넣는다.
- * - 글자만: 미리 인쇄해 재단한 카드(90 × 50mm)에 덧찍을 이름·월·일만 학생마다 1쪽씩 넣는다.
+ * - 디자인 포함(기본): 디자인 PDF(주니어_연구원증_CR80.pdf)와 같은 형식이다.
+ *   CR80 카드(85.6 × 54mm) 페이지에 학생마다 앞면(이름·월·일) → 뒷면 순으로 2쪽씩 넣어, 카드 프린터로 양면 인쇄한다.
+ * - 글자만: 미리 인쇄한 CR80 카드에 덧찍을 이름·월·일만 학생마다 1쪽씩 넣는다 (같은 크기·같은 좌표).
  *
  * 글꼴·그림은 인자로 받는다 (브라우저에서는 researcherCardAssets.ts가 번들에 넣은 값을 넘기고,
  * Node에서는 파일을 읽어 넘겨 같은 결과를 검증할 수 있게 하려고).
@@ -47,12 +47,7 @@ export const buildResearcherCardPdf = (input: ResearcherCardInput, assets: Resea
   if (input.names.length === 0) throw new Error('카드에 넣을 이름이 없습니다.');
 
   const { withDesign } = input;
-  const size = withDesign ? [LAYOUT.designWidth, LAYOUT.designHeight] : [LAYOUT.cardWidth, LAYOUT.cardHeight];
-  // 좌표는 디자인 PDF에서 잰 값이라, 재단된 카드 페이지(글자만)에서는 재단 여분만큼 옮긴다
-  const offsetX = withDesign ? 0 : LAYOUT.trimOffsetX;
-  const offsetY = withDesign ? 0 : LAYOUT.trimOffsetY;
-  const x = (designX: number) => designX - offsetX;
-  const y = (designY: number) => designY - offsetY;
+  const size = [LAYOUT.cardWidth, LAYOUT.cardHeight];
 
   const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: size, compress: true });
   doc.setProperties({ title: '주니어 연구원증' });
@@ -63,7 +58,7 @@ export const buildResearcherCardPdf = (input: ResearcherCardInput, assets: Resea
 
   // 같은 별칭을 쓰면 그림은 PDF 안에 한 번씩만 들어간다
   const drawDesign = (dataUrl: string, alias: string) =>
-    doc.addImage(dataUrl, 'JPEG', 0, 0, LAYOUT.designWidth, LAYOUT.designHeight, alias, 'FAST');
+    doc.addImage(dataUrl, 'JPEG', 0, 0, LAYOUT.cardWidth, LAYOUT.cardHeight, alias, 'FAST');
 
   input.names.forEach((rawName, index) => {
     if (index > 0) doc.addPage(size, 'landscape');
@@ -78,22 +73,22 @@ export const buildResearcherCardPdf = (input: ResearcherCardInput, assets: Resea
     if (width > LAYOUT.name.maxWidth) {
       doc.setFontSize(Math.max(LAYOUT.name.minFontSize, (LAYOUT.name.fontSize * LAYOUT.name.maxWidth) / width));
     }
-    doc.text(name, x(LAYOUT.name.x), y(LAYOUT.name.baseline), { baseline: 'alphabetic' });
+    doc.text(name, LAYOUT.name.x, LAYOUT.name.baseline, { baseline: 'alphabetic' });
 
     // 월·일은 인쇄된 '2027.'과 같은 자간·커닝으로 한 글자씩 놓는다 (jsPDF는 커닝을 하지 않는다)
     doc.setFontSize(LAYOUT.date.fontSize);
-    const dateY = y(LAYOUT.date.baseline);
+    const dateY = LAYOUT.date.baseline;
     const digitWidth = (char: string) => doc.getTextWidth(char);
     for (const [value, dotX] of [
       [date.month, LAYOUT.date.monthDotX],
       [date.day, LAYOUT.date.dayDotX],
     ] as const) {
-      layoutDigitsBeforeDot(String(value), x(dotX), LAYOUT.date.fontSize, digitWidth).forEach(({ char, x: charX }) =>
+      layoutDigitsBeforeDot(String(value), dotX, LAYOUT.date.fontSize, digitWidth).forEach(({ char, x: charX }) =>
         doc.text(char, charX, dateY, { baseline: 'alphabetic' }),
       );
     }
 
-    // 뒷면 (원본 인쇄용 PDF처럼 앞면 바로 다음 쪽)
+    // 뒷면 (디자인 PDF처럼 앞면 바로 다음 쪽, 양면 인쇄용)
     if (withDesign) {
       doc.addPage(size, 'landscape');
       drawDesign(assets.backDataUrl, BACK_ALIAS);
