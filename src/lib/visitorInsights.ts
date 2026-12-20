@@ -37,6 +37,10 @@ export interface InsightScope {
   baseDate: string;
 }
 
+/**
+ * 1단계 문장과 Gemini 다듬기가 함께 쓰는 사실. Gemini에는 이 JSON이 그대로 넘어가므로,
+ * 항목을 더하거나 뜻·단위를 바꾸면 aiInsights.ts의 DATA_GUIDE도 같이 고친다.
+ */
 export interface InsightFacts {
   scope: { program: string; periodStart: string; periodEnd: string };
   days: { open: number; regular: number; special: number };
