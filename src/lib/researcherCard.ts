@@ -11,53 +11,41 @@ import type { ReservationEntry, ReservationGroup } from './reservationUtils';
 
 /** 1mm = 72/25.4 pt */
 const MM = 72 / 25.4;
-/** 디자인 PDF(작업 크기 92 × 52mm, 사방 1mm 여분)의 실제 페이지 크기 */
-const DESIGN_WIDTH = 261.12;
-const DESIGN_HEIGHT = 147.12;
-/** 재단된 카드 크기 (명함 90 × 50mm) */
-const CARD_WIDTH = 90 * MM;
-const CARD_HEIGHT = 50 * MM;
 
 /**
- * 연구원증 앞면 좌표 (단위 pt, 왼쪽 위 기준).
- * name·date 좌표는 src/assets/researcher-card/주니어_연구원증_인쇄용.pdf(작업 크기)에서 잰 값이다.
- * - 디자인 포함(기본): 원본 인쇄용 PDF와 같은 작업 크기(92 × 52mm) 페이지에 잰 좌표 그대로 찍는다.
- * - 글자만: 미리 인쇄해 재단한 카드(90 × 50mm) 페이지라 trimOffset만큼 빼서 옮긴다.
- *   (디자인 PDF에 TrimBox가 따로 없어, 제작 사양대로 재단선이 가운데에 있다고 본다)
+ * 연구원증은 카드 프린터로 뽑는 CR80 카드(85.6 × 54mm)다. 디자인 PDF도 같은 크기라 재단 여분이 없다.
+ * src/assets/researcher-card/주니어_연구원증_CR80.pdf 는 원래 명함용 디자인(92 × 52mm 작업 파일)의 각 부분을
+ * 벡터 그대로 옮기고 크기만 바꿔 CR80 비율에 맞춘 것이다 (색·그림·로고·글꼴은 원본 그대로).
+ *
+ * 아래 앞면 좌표(단위 pt, 왼쪽 위 기준)는 그 CR80 PDF에서의 값이다. 디자인 포함·글자만 모두 같은 크기·좌표를 쓴다.
  * - 이름: '이름' 글자(Pretendard Medium 5.4pt)와 같은 기준선에 오른쪽으로 이어 쓴다.
- * - 월·일: 인쇄된 '2027.' 뒤의 점 두 개 바로 앞에 쓴다. 원본 '2027.'은 Pretendard 굵기 750·6pt·자간 0.02em에
- *   커닝을 켠 글자라(잰 위치와 오차 0), 같은 글꼴·자간·커닝으로 놓아 '2027. 3. 15.'처럼 한 줄로 읽히게 한다.
+ * - 월·일: 인쇄된 '2027.' 뒤의 점 두 개 바로 앞에 쓴다. '2027.'은 Pretendard 굵기 750·6pt·자간 0.02em에
+ *   커닝을 켠 글자라, 같은 글꼴·자간·커닝으로 놓아 '2027. 3. 15.'처럼 한 줄로 읽히게 한다.
  * 카드 디자인이 바뀌면 이 값을 다시 재야 한다.
  */
 export const RESEARCHER_CARD_LAYOUT = {
-  /** 디자인 PDF 페이지 크기 = 디자인 포함 출력 페이지 (작업 크기 92 × 52mm, 재단 여분 포함) */
-  designWidth: DESIGN_WIDTH,
-  designHeight: DESIGN_HEIGHT,
-  /** 재단된 카드 크기 = 글자만 출력 페이지 (90 × 50mm) */
-  cardWidth: CARD_WIDTH,
-  cardHeight: CARD_HEIGHT,
-  /** 디자인 좌표 → 재단된 카드 좌표로 옮길 때 빼는 재단 여분 (약 1mm) */
-  trimOffsetX: (DESIGN_WIDTH - CARD_WIDTH) / 2,
-  trimOffsetY: (DESIGN_HEIGHT - CARD_HEIGHT) / 2,
+  /** CR80 카드 크기 = 출력 페이지 (85.6 × 54mm) */
+  cardWidth: 85.6 * MM,
+  cardHeight: 54 * MM,
   /** 인쇄된 글자색 #0F1A30 */
   textColor: [15, 26, 48] as const,
   name: {
-    x: 34,
-    baseline: 99.74,
-    fontSize: 11,
+    x: 27.66,
+    baseline: 102.84,
+    fontSize: 12.5,
     /** 이름이 길면 이 폭 안에 들어가도록 글자를 줄인다 (오른쪽 신호등 그림과 겹치지 않게) */
-    maxWidth: 100,
+    maxWidth: 89,
     minFontSize: 6,
   },
   date: {
-    baseline: 131.94,
+    baseline: 137.78,
     fontSize: 6,
-    /** 자간 (em) — 원본 '2027.'과 같다 */
+    /** 자간 (em) — 인쇄된 '2027.'과 같다 */
     letterSpacing: 0.02,
     /** 월 뒤에 인쇄된 점의 시작 위치 (두 번째 점) */
-    monthDotX: 218.58,
+    monthDotX: 207.91,
     /** 일 뒤에 인쇄된 점의 시작 위치 (세 번째 점) */
-    dayDotX: 239.1,
+    dayDotX: 228.43,
   },
 } as const;
 

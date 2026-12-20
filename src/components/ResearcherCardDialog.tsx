@@ -197,21 +197,21 @@ export default function ResearcherCardDialog({ group, busy, onClose, onSubmit }:
             </p>
             <p className="text-2xs font-medium text-brand-muted mt-1 leading-relaxed">
               {withDesign
-                ? '원본 인쇄용 PDF와 같은 92 × 52mm(재단 여분 1mm 포함) 쪽에 디자인을 깔고, 학생마다 앞면 다음에 뒷면을 넣습니다.'
-                : '글자만 — 미리 인쇄해 재단한 카드(90 × 50mm)에 이름·월·일만 찍을 때 씁니다. 학생마다 1쪽입니다.'}
+                ? 'CR80 카드(85.6 × 54mm) 크기 쪽에 디자인을 깔고, 학생마다 앞면 다음에 뒷면을 넣습니다.'
+                : '글자만 — 미리 인쇄한 CR80 카드에 이름·월·일만 찍을 때 씁니다. 학생마다 1쪽입니다.'}
             </p>
           </button>
 
           <p className="text-2xs font-medium text-brand-muted leading-relaxed">
             {withDesign ? (
               <>
-                <strong className="text-brand-dark">양면 인쇄</strong>로 뽑고 90 × 50mm로 재단하세요. 인쇄소에 맡길 때는 원본
-                인쇄용 PDF와 같은 형식이라 그대로 보내면 됩니다.
+                카드 프린터에서 <strong className="text-brand-dark">양면 인쇄</strong>, 배율은{' '}
+                <strong className="text-brand-dark">실제 크기(100%)</strong>로 뽑으세요. 쪽마다 카드 한 면(85.6 × 54mm)입니다.
               </>
             ) : (
               <>
-                용지는 재단된 카드 크기(90 × 50mm), 배율은 <strong className="text-brand-dark">실제 크기(100%)</strong>로
-                인쇄하세요. 위치가 어긋나면 디자인을 켠 파일을 일반 종이에 뽑아 카드와 겹쳐 확인해 주세요.
+                카드 프린터 배율은 <strong className="text-brand-dark">실제 크기(100%)</strong>로 인쇄하세요. 위치가 어긋나면
+                디자인을 켠 파일을 먼저 한 장 뽑아 카드와 겹쳐 확인해 주세요.
               </>
             )}
           </p>
