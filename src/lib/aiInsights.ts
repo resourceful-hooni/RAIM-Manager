@@ -21,8 +21,12 @@ import { firebaseApp } from './firebase';
 import { availableTopics, INSIGHT_TOPIC_LABELS, type InsightFacts, type InsightTopic } from './visitorInsights';
 
 export const AI_INSIGHT_CONFIG = Object.freeze({
-  /** reCAPTCHA Enterprise '점수 기반' 웹 키 (공개되는 값). Firebase 콘솔 설정을 마친 뒤 채운다 */
-  appCheckSiteKey: '',
+  /**
+   * reCAPTCHA Enterprise '점수 기반' 웹 키의 사이트 키 (공개되는 값, 비밀 키 아님).
+   * Google Cloud 콘솔 > 보안 > Fraud Defense의 'RAIM Manager App Check' 키 (도메인 raim.kimjihoon.me).
+   * Firebase App Check에 이 키로 웹 앱을 등록했고, AI Logic에는 App Check가 적용돼 있다.
+   */
+  appCheckSiteKey: '6LdF9EsuAAAAACZJtolUoORAIN-jED6HEYnr3dlk',
   /** Gemini를 부를 수 있는 주소 (reCAPTCHA 키에 등록한 도메인과 같아야 한다) */
   allowedHosts: ['raim.kimjihoon.me'] as readonly string[],
   /** Remote Config에 값이 없을 때 쓰는 모델 (Spark 요금제에서 쓸 수 있는 안정 버전) */
