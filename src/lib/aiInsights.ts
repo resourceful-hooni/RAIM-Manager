@@ -9,10 +9,16 @@
  *
  * [지어내기 방지]
  * - Gemini에는 계산한 사실(JSON)만 넘기고, 새 숫자를 계산하지 말라고 지시한다.
+ * - 숫자의 단위·뜻은 DATA_GUIDE로 함께 알려 준다. 알려 주지 않으면 예약 '인원'을 '건'으로,
+ *   회차당 평균 참여 인원을 '참석률'로 바꿔 읽었다.
  * - 돌아온 문장의 숫자가 사실에 없거나, 월요일을 붐비는 요일처럼 말하면 그 주제는 버리고 1단계 문장을 쓴다.
  *
+ * [속도]
+ * - 숫자를 문장으로 옮기는 일이라 생각(thinking) 수준을 LOW로 둔다. 모델 기본값(medium)으로는 응답에 50초 넘게 걸렸다.
+ * - temperature는 Gemini 3.5 Flash 이후·Gemini 4 모델에서 지원이 끝나(요청에서 빼라는 안내) 넣지 않는다.
+ *
  * [비용·개인정보]
- * - 같은 사실(기준일·범위·숫자)이면 이 기기에 저장한 결과를 다시 쓴다. 실패하면 30분 동안 다시 부르지 않는다.
+ * - 같은 사실(기준일·범위·숫자)과 같은 지시문이면 이 기기에 저장한 결과를 다시 쓴다. 실패하면 30분 동안 다시 부르지 않는다.
  * - 넘기는 것은 방문 인원 집계뿐이다. 예약자 이름·연락처는 이 기능과 관계가 없다.
  * - reCAPTCHA 스크립트(외부 코드)가 한 번 들어오면 window.__raimRecaptchaLoaded를 켠다. 예약자 정보를 다루는
  *   출석부 화면으로 가면 Layout이 페이지를 새로 불러 그 스크립트를 내린다.
@@ -151,6 +157,23 @@ const markFailed = () => {
 
 // ───────────────────────── Gemini 호출 ─────────────────────────
 
+/**
+ * Gemini에 넘기는 사실(InsightFacts)의 뜻과 단위. visitorInsights.ts의 InsightFacts를 바꾸면 여기도 고친다.
+ * (바꾸면 지시문이 달라지므로 기기에 저장해 둔 Gemini 문장도 새로 받는다)
+ */
+const DATA_GUIDE = [
+  '데이터 설명 (단위와 뜻을 바꿔 말하지 마세요):',
+  '- 인원은 모두 "명"입니다. avgPerDay는 문을 연 날 하루 평균 인원이고, openDays는 그 평균을 낸 운영일 수입니다.',
+  '- weekly: 공휴일을 뺀 화~일의 요일별 하루 평균입니다. weekendToWeekdayRatio는 주말(토·일) 평균이 평일(화~금) 평균의 몇 배인지입니다.',
+  '- holiday: 공휴일·대체공휴일과 문을 연 월요일의 하루 평균입니다. toWeekendRatio는 주말 평균의 몇 배인지, busiestDay.visitors는 그날 하루 인원입니다.',
+  '- peakHour: 자율 관람의 시간대별 하루 평균입니다. sharePct는 자율 관람 인원 중 그 시간대가 차지하는 비중(%)입니다.',
+  '- reservation: booked·attended·noShow·cancelled는 예약 건수가 아니라 인원(명)이고, booked는 참여·노쇼·취소를 더한 값입니다. noShowRatePct는 참여와 노쇼 중 노쇼의 비율, cancelRatePct는 booked 중 취소의 비율입니다.',
+  '- reservation의 bestSession·worstSession: avgAttended는 그 회차 1회당 평균 참여 인원(명)이고 sessions는 그 회차가 열린 횟수입니다. 회차별 참석률·노쇼율은 데이터에 없으니 회차를 참석률·노쇼율로 비교하지 마세요. groupVisits는 회차 비교에서 뺀 단체 방문(횟수·인원)입니다.',
+  '- trend: recent·previous는 길이가 같은 두 기간의 하루 평균이고, changePct는 그 증감률(%)입니다.',
+  '- program: 체험관별 하루 평균과, 전체 관람객 중 그 체험관이 차지하는 비중(sharePct, %)입니다.',
+  '- demographic: 관람객의 연령대·성별 비율(%)입니다.',
+].join('\n');
+
 const SYSTEM_INSTRUCTION = [
   '당신은 서울로봇인공지능과학관 체험관 운영 데이터를 직원에게 설명하는 분석가입니다.',
   '규칙:',
@@ -160,7 +183,13 @@ const SYSTEM_INSTRUCTION = [
   '4. 주제마다 2~3문장, 존댓말로 쓰세요. 첫 문장은 핵심 수치, 마지막 문장은 데이터에 근거한 실행 제안 하나입니다.',
   '5. 핵심 수치는 **굵게**로 감싸고, 제목·목록·링크 같은 다른 마크다운은 쓰지 마세요.',
   '6. 데이터에 없는 원인은 단정하지 말고 가능성으로만 말하세요.',
+  '7. 날짜는 "8월 17일"처럼 월·일로 쓰세요.',
+  '',
+  DATA_GUIDE,
 ].join('\n');
+
+/** Gemini 2.x 이하는 thinkingLevel을 받지 않는다 (2.5는 thinkingBudget을 쓴다) */
+const supportsThinkingLevel = (modelName: string): boolean => !/^gemini-[0-2](?:[.-]|$)/.test(modelName);
 
 interface AiRuntime {
   modelName: string;
@@ -204,29 +233,40 @@ const loadRuntime = (): Promise<AiRuntime> => {
       return {
         modelName,
         generate: async (prompt, topics) => {
-          const model = aiModule.getGenerativeModel(ai, {
-            model: modelName,
-            systemInstruction: SYSTEM_INSTRUCTION,
-            generationConfig: {
-              temperature: 0.4,
-              maxOutputTokens: 2048,
-              responseMimeType: 'application/json',
-              responseSchema: Schema.object({
-                properties: {
-                  insights: Schema.array({
-                    items: Schema.object({
-                      properties: {
-                        topic: Schema.enumString({ enum: topics }),
-                        text: Schema.string(),
-                      },
-                    }),
+          const request = (withThinkingLevel: boolean) =>
+            aiModule
+              .getGenerativeModel(ai, {
+                model: modelName,
+                systemInstruction: SYSTEM_INSTRUCTION,
+                generationConfig: {
+                  // 생각(thinking) 토큰도 이 한도에 들어간다
+                  maxOutputTokens: 4096,
+                  ...(withThinkingLevel ? { thinkingConfig: { thinkingLevel: aiModule.ThinkingLevel.LOW } } : {}),
+                  responseMimeType: 'application/json',
+                  responseSchema: Schema.object({
+                    properties: {
+                      insights: Schema.array({
+                        items: Schema.object({
+                          properties: {
+                            topic: Schema.enumString({ enum: topics }),
+                            text: Schema.string(),
+                          },
+                        }),
+                      }),
+                    },
                   }),
                 },
-              }),
-            },
-          });
-          const result = await model.generateContent(prompt);
-          return result.response.text();
+              })
+              .generateContent(prompt);
+          const withThinkingLevel = supportsThinkingLevel(modelName);
+          try {
+            return (await request(withThinkingLevel)).response.text();
+          } catch (error) {
+            // Remote Config로 바꾼 모델이 생각 수준(LOW)을 받지 않으면(400) 생각 설정 없이 한 번만 다시 부른다
+            const status = (error as { customErrorData?: { status?: number } })?.customErrorData?.status;
+            if (!withThinkingLevel || status !== 400) throw error;
+            return (await request(false)).response.text();
+          }
         },
       };
     })().catch((error) => {
@@ -252,7 +292,8 @@ export const generateAiInsights = async (facts: InsightFacts, scopeKey: string):
   if (topics.length === 0) return { model: '', texts: {}, rejected: [], fromCache: false };
 
   const factsJson = JSON.stringify(facts);
-  const hash = hashOf(factsJson);
+  // 지시문(데이터 설명 포함)을 고치면 저장해 둔 문장 대신 새로 받는다
+  const hash = hashOf(`${SYSTEM_INSTRUCTION}\n${factsJson}`);
   const cached = readCache().find((entry) => entry.key === scopeKey && entry.hash === hash);
   if (cached) {
     const texts: Partial<Record<InsightTopic, string>> = {};
