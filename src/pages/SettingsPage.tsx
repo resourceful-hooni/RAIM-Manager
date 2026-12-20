@@ -11,6 +11,13 @@ import { toast } from 'sonner';
 
 const UPDATE_HISTORY = [
   {
+    version: '2.4.1',
+    notes: [
+      '대시보드 데이터 분석 인사이트에 Gemini 연결 — 기록에서 계산한 숫자를 Gemini가 읽기 쉬운 문장과 제안으로 다듬어 보여 줍니다(계산에 없는 숫자를 쓴 문장은 자동 분석 문장으로 대체)',
+      'Gemini 호출은 Firebase App Check(reCAPTCHA)로 이 사이트에서 온 요청만 받도록 보호',
+    ]
+  },
+  {
     version: '2.4.0',
     notes: [
       '대시보드 데이터 분석 인사이트 전면 개편 — 정해진 문장을 돌려 보여 주던 방식에서, 기록을 직접 계산한 숫자로 문장을 만드는 방식으로 변경',
